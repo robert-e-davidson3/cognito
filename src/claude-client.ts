@@ -13,12 +13,14 @@ export class ClaudeClient {
 
   async summarizeEmail(content: string): Promise<EmailSummary> {
     const raw = await this.sendMessage(dedent`
-            Analyze this email and provide output in YAML format following exactly this structure:
+            Analyze this email and provide output in YAML format following exactly this structure.
+            Do not add markdown formatting or extra content.
+            Structure:
 
             participants:
               - name: [full name]
-                email: [email address if present, otherwise "unknown"]
-                address: [physical address if present, otherwise "unknown"]
+                email: [email address if present, otherwise omit]
+                address: [physical address if present, otherwise omit]
               # repeat for each person mentioned
             
             interesting_facts:
@@ -37,16 +39,20 @@ export class ClaudeClient {
               [A concise 1-2 sentence summary of the entire email]
 
             meta: >-
-              [If deemed useful, include meta commentary about the email]
+              [Optional: Include analytical insights about broader context and significance, such as:
+              - How this connects to larger business/historical events or patterns
+              - Notable organizational or industry dynamics at play
+              - Communication styles or behaviors typical of the era/industry/situation
+              - Underlying issues that may reflect broader trends
+              - Cultural or institutional patterns that provide context
+              Only include if you identify meaningful connections or patterns beyond the immediate content.]
 
             Email to analyze:
             ${content}
         `);
 
     try {
-      // Strip markdown code block syntax if present
-      const cleanYaml = raw.replace(/^```yaml\n/, "").replace(/\n```$/, "");
-      return parse(cleanYaml);
+      return parse(raw);
     } catch (e) {
       console.error("Failed to parse Claude response:", raw);
       throw e;
