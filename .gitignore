@@ -4,3 +4,5 @@ node_modules
 project_files.txt
 dist
 tsconfig.tsbuildinfo
+tsconfig.server.tsbuildinfo
+tsconfig.client.tsbuildinfo

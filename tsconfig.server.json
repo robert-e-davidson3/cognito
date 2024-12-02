@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "module": "CommonJS",
+    "target": "es2018",
+    "lib": ["es2018"],
+    "types": ["node"]
+  },
+  "include": ["./src/server.ts"],
+  "files": ["./src/server.ts"]
+}

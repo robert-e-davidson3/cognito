@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "description": "Knowledge Worker IDE",
   "main": "main.ts",
-  "scripts": {
-    "test": "mocha --require ts-node/register 'src/**/*.test.ts'",
+   "scripts": {
     "clean": "rm -rf dist",
     "copy-static": "mkdir -p dist/public && cp src/index.html dist/public/",
-    "build": "npm run clean && tsc && npm run copy-static",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:client": "tsc -p tsconfig.client.json",
+    "build": "npm run clean && npm run build:server && npm run build:client && npm run copy-static",
     "start": "node dist/server.js",
-    "dev": "concurrently \"tsc -w\" \"nodemon dist/server.js\" \"npm run copy-static\""
+    "dev": "concurrently \"tsc -p tsconfig.server.json -w\" \"tsc -p tsconfig.client.json -w\" \"nodemon dist/server.js\" \"npm run copy-static\""
   },
   "author": "robert.e.davidson3",
   "license": "UNLICENSED",
