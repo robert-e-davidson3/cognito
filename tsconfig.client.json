@@ -4,7 +4,11 @@
     "target": "es2020",
     "module": "ESNext",
     "lib": ["es2020", "dom"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "strict": true,
+    "noImplicitAny": true,
+    "noImplicitReturns": true
   },
   "include": ["./src/client.ts"]
 }
