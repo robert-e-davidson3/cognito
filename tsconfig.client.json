@@ -1,11 +1,10 @@
 {
-  "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist/public",
-    "module": "ESNext",
     "target": "es2020",
+    "module": "ESNext",
     "lib": ["es2020", "dom"],
-    "types": []
+    "skipLibCheck": true
   },
-  "include": ["src/client.ts"]
+  "include": ["./src/client.ts"]
 }
