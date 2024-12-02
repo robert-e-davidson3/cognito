@@ -183,7 +183,7 @@ const defaultStyle: Style = {
 };
 
 // Initialize UI
-function initializeUI(style: Style = defaultStyle): void {
+export function initializeUI(style: Style = defaultStyle): void {
   const main = createMainLayout(style);
 
   const tree = createTreeContainer(style);
