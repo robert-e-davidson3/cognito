@@ -5,9 +5,11 @@
   "main": "main.ts",
   "scripts": {
     "test": "mocha --require ts-node/register 'src/**/*.test.ts'",
-    "build": "tsc",
+    "clean": "rm -rf dist",
+    "copy-static": "mkdir -p dist/public && cp src/index.html dist/public/",
+    "build": "npm run clean && tsc && npm run copy-static",
     "start": "node dist/server.js",
-    "dev": "concurrently \"tsc -w\" \"nodemon dist/server.js\""
+    "dev": "concurrently \"tsc -w\" \"nodemon dist/server.js\" \"npm run copy-static\""
   },
   "author": "robert.e.davidson3",
   "license": "UNLICENSED",
