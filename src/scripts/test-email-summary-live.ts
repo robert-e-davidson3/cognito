@@ -1,4 +1,4 @@
-import { ClaudeClient } from "./claude-client";
+import { ClaudeClient } from "../claude-client";
 import dotenv from "dotenv";
 
 dotenv.config();
