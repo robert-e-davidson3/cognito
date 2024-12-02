@@ -26,6 +26,5 @@
     "typeRoots": ["node_modules/@types"]
   },
   "exclude": ["**/node_modules", "**/build", "**/dist"],
-  "files": [],
   "include": ["./src", "./test"]
 }
