@@ -1,5 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import dedent from "dedent";
+import { parse } from "yaml";
+
+import type { EmailSummary } from "./email-types";
 
 export class ClaudeClient {
   private client: Anthropic;
@@ -8,24 +11,20 @@ export class ClaudeClient {
     this.client = new Anthropic({ apiKey });
   }
 
-  async summarizeEmail(content: string): Promise<string> {
-    return this.sendMessage(dedent`
+  async summarizeEmail(content: string): Promise<EmailSummary> {
+    const raw = await this.sendMessage(dedent`
             Analyze this email and provide output in YAML format following exactly this structure:
 
             participants:
               - name: [full name]
                 email: [email address if present, otherwise "unknown"]
+                address: [physical address if present, otherwise "unknown"]
               # repeat for each person mentioned
-            
-            addresses:
-              - address: [email address]
-                name: [associated name if known, otherwise "unknown"]
-              # repeat for each email address found
             
             interesting_facts:
               # 1-3 noteworthy or unusual pieces of information from the email
               - [fact 1]
-              - [fact 2]
+              - [fact 2]  # optional
               - [fact 3]  # optional
             
             key_points:
@@ -37,9 +36,21 @@ export class ClaudeClient {
             summary: >-
               [A concise 1-2 sentence summary of the entire email]
 
+            meta: >-
+              [If deemed useful, include meta commentary about the email]
+
             Email to analyze:
             ${content}
         `);
+
+    try {
+      // Strip markdown code block syntax if present
+      const cleanYaml = raw.replace(/^```yaml\n/, "").replace(/\n```$/, "");
+      return parse(cleanYaml);
+    } catch (e) {
+      console.error("Failed to parse Claude response:", raw);
+      throw e;
+    }
   }
 
   async analyzeRelationships(content: string): Promise<string> {
