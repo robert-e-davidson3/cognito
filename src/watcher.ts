@@ -1,7 +1,7 @@
 // src/watcher.ts
+import { watch } from "chokidar";
 import fs from "fs";
 import path from "path";
-import { watch } from "fs/promises";
 
 export type FileNode = {
   name: string;
@@ -12,10 +12,19 @@ export type FileNode = {
 
 export class FileWatcher {
   private watchedPaths: Set<string> = new Set();
-  private watchers: Map<string, fs.FSWatcher> = new Map();
+  private watcher = watch([], {
+    persistent: true,
+    ignoreInitial: false,
+  });
 
   constructor() {
-    // Load watched paths from config
+    // Set up watchers
+    this.watcher
+      .on("add", (path) => console.log(`File ${path} has been added`))
+      .on("change", (path) => console.log(`File ${path} has been changed`))
+      .on("unlink", (path) => console.log(`File ${path} has been removed`));
+
+    // Load initial paths
     this.loadWatchedPaths();
   }
 
@@ -30,29 +39,13 @@ export class FileWatcher {
     if (this.watchedPaths.has(absPath)) return;
 
     this.watchedPaths.add(absPath);
-
-    // Set up watcher
-    const watcher = fs.watch(
-      absPath,
-      { recursive: true },
-      (eventType, filename) => {
-        // TODO: Notify clients of changes
-        console.log(`File ${filename} changed: ${eventType}`);
-      },
-    );
-
-    this.watchers.set(absPath, watcher);
+    this.watcher.add(absPath);
   }
 
   removePath(dirPath: string) {
     const absPath = path.resolve(dirPath);
     this.watchedPaths.delete(absPath);
-
-    const watcher = this.watchers.get(absPath);
-    if (watcher) {
-      watcher.close();
-      this.watchers.delete(absPath);
-    }
+    this.watcher.unwatch(absPath);
   }
 
   async getTree(): Promise<FileNode[]> {
@@ -88,9 +81,6 @@ export class FileWatcher {
   }
 
   cleanup() {
-    for (const watcher of this.watchers.values()) {
-      watcher.close();
-    }
-    this.watchers.clear();
+    this.watcher.close();
   }
 }
