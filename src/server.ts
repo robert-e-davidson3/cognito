@@ -20,8 +20,33 @@ app.use(express.static(path.join(__dirname, "public")));
 // API routes
 app.use("/api", createRoutes(fileWatcher, metadataStore));
 
+// SSE endpoint for file changes
+app.get("/api/changes", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  // Helper to send updates
+  const sendUpdate = () => {
+    fileWatcher.getTree().then((tree) => {
+      res.write(`data: ${JSON.stringify(tree)}\n\n`);
+    });
+  };
+
+  // Send initial tree
+  sendUpdate();
+
+  // Subscribe to file changes
+  fileWatcher.onChanges(sendUpdate);
+
+  // Clean up on client disconnect
+  req.on("close", () => {
+    fileWatcher.offChanges(sendUpdate);
+  });
+});
+
 // Serve main HTML
-app.get("/", (_, res: express.Response) => {
+app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 

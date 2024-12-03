@@ -7,11 +7,12 @@ export type FileNode = {
   name: string;
   path: string;
   type: "file" | "directory";
-  children?: FileNode[]; // Only for directories
+  children?: FileNode[];
 };
 
 export class FileWatcher {
   private watchedPaths: Set<string> = new Set();
+  private changeCallbacks: Set<() => void> = new Set();
   private watcher = watch([], {
     persistent: true,
     ignoreInitial: false,
@@ -20,12 +21,26 @@ export class FileWatcher {
   constructor() {
     // Set up watchers
     this.watcher
-      .on("add", (path) => console.log(`File ${path} has been added`))
-      .on("change", (path) => console.log(`File ${path} has been changed`))
-      .on("unlink", (path) => console.log(`File ${path} has been removed`));
+      .on("add", () => this.notifyChanges())
+      .on("change", () => this.notifyChanges())
+      .on("unlink", () => this.notifyChanges())
+      .on("addDir", () => this.notifyChanges())
+      .on("unlinkDir", () => this.notifyChanges());
 
     // Load initial paths
     this.loadWatchedPaths();
+  }
+
+  private notifyChanges() {
+    this.changeCallbacks.forEach((callback) => callback());
+  }
+
+  onChanges(callback: () => void) {
+    this.changeCallbacks.add(callback);
+  }
+
+  offChanges(callback: () => void) {
+    this.changeCallbacks.delete(callback);
   }
 
   private loadWatchedPaths() {
