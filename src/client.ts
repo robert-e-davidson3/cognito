@@ -44,16 +44,33 @@ function createFileTreeItem(node: FileNode, style: Style): HTMLElement {
     node.type === "directory" ? "treeFolder" : "treeFile",
   );
 
-  // Just use the name property
-  item.textContent =
-    node.type === "directory" ? "📁 " + node.name : "📄 " + node.name;
+  // Create label with icon
+  const label = createElement("div", style, "treeLabel");
+  if (node.type === "directory") {
+    label.innerHTML = "📁 " + node.name;
 
-  if (node.type === "directory" && node.children) {
     const childContainer = createElement("div", style, "treeFolderChildren");
-    node.children.forEach((child) => {
-      childContainer.appendChild(createFileTreeItem(child, style));
+    childContainer.style.display = "none"; // Hidden by default
+
+    // Add click handler for folders
+    label.addEventListener("click", () => {
+      const isHidden = childContainer.style.display === "none";
+      childContainer.style.display = isHidden ? "block" : "none";
+      // Change folder icon based on state
+      label.innerHTML = (isHidden ? "📂 " : "📁 ") + node.name;
     });
+
+    if (node.children) {
+      node.children.forEach((child) => {
+        childContainer.appendChild(createFileTreeItem(child, style));
+      });
+    }
+
+    item.appendChild(label);
     item.appendChild(childContainer);
+  } else {
+    label.innerHTML = "📄 " + node.name;
+    item.appendChild(label);
   }
 
   return item;
@@ -83,9 +100,12 @@ const defaultStyle: Style = {
     minHeight: "100%",
   },
   treeFolder: {
+    cursor: "pointer",
+  },
+  treeLabel: {
     padding: "4px",
     cursor: "pointer",
-    fontWeight: "bold",
+    userSelect: "none", // Prevent text selection on click
   },
   treeFolderChildren: {
     paddingLeft: "20px",
