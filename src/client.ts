@@ -14,6 +14,9 @@ type FileNode = {
   children?: FileNode[];
 };
 
+// Global state for folder open/closed states
+const openFolderPaths = new Set<string>();
+
 // Core element generation
 function applyStyle(
   element: HTMLElement,
@@ -34,6 +37,72 @@ function createElement(
   const element = document.createElement(tag);
   applyStyle(element, style, className);
   return element;
+}
+
+// Tree view functions
+function createFileTreeItem(node: FileNode, style: Style): HTMLElement {
+  const item = createElement(
+    "div",
+    style,
+    node.type === "directory" ? "treeFolder" : "treeFile",
+  );
+
+  // Create label with icon
+  const label = createElement("div", style, "treeLabel");
+  if (node.type === "directory") {
+    const isOpen = openFolderPaths.has(node.path);
+    label.innerHTML = (isOpen ? "📂 " : "📁 ") + node.name;
+
+    const childContainer = createElement("div", style, "treeFolderChildren");
+    childContainer.style.display = isOpen ? "block" : "none";
+
+    // Add click handler for folders
+    label.addEventListener("click", () => {
+      const isHidden = childContainer.style.display === "none";
+      childContainer.style.display = isHidden ? "block" : "none";
+      label.innerHTML = (isHidden ? "📂 " : "📁 ") + node.name;
+      if (isHidden) {
+        openFolderPaths.add(node.path);
+      } else {
+        openFolderPaths.delete(node.path);
+      }
+    });
+
+    if (node.children) {
+      node.children.forEach((child) => {
+        childContainer.appendChild(createFileTreeItem(child, style));
+      });
+    }
+
+    item.appendChild(label);
+    item.appendChild(childContainer);
+  } else {
+    label.innerHTML = "📄 " + node.name;
+    item.appendChild(label);
+  }
+
+  return item;
+}
+
+function setupFileTreeUpdates(treeContainer: HTMLElement, style: Style) {
+  const eventSource = new EventSource("/api/changes");
+
+  eventSource.onmessage = (event) => {
+    const fileTree = JSON.parse(event.data) as FileNode[];
+
+    // Clear and rebuild tree, folder states are maintained in openFolderPaths
+    treeContainer.innerHTML = "";
+    fileTree.forEach((node) => {
+      treeContainer.appendChild(createFileTreeItem(node, style));
+    });
+  };
+
+  eventSource.onerror = (error) => {
+    console.error("SSE error:", error);
+    eventSource.close();
+  };
+
+  return eventSource;
 }
 
 // Default styles
@@ -59,7 +128,7 @@ const defaultStyle: Style = {
   treeLabel: {
     padding: "4px",
     cursor: "pointer",
-    userSelect: "none", // Prevent text selection on click
+    userSelect: "none",
   },
   treeFolderChildren: {
     paddingLeft: "20px",
@@ -84,85 +153,7 @@ const defaultStyle: Style = {
   },
 };
 
-function setupFileTreeUpdates(treeContainer: HTMLElement, style: Style) {
-  const eventSource = new EventSource("/api/changes");
-
-  eventSource.onmessage = (event) => {
-    const fileTree = JSON.parse(event.data) as FileNode[];
-
-    // Store current folder open states by full path
-    const openFolders = new Set<string>();
-    treeContainer.querySelectorAll("[data-path]").forEach((elem) => {
-      if (
-        elem instanceof HTMLElement &&
-        elem.classList.contains("treeFolderChildren") &&
-        elem.style.display !== "none"
-      ) {
-        openFolders.add(elem.dataset.path || "");
-      }
-    });
-
-    // Clear and rebuild tree
-    treeContainer.innerHTML = "";
-    fileTree.forEach((node) => {
-      treeContainer.appendChild(createFileTreeItem(node, style, openFolders));
-    });
-  };
-
-  eventSource.onerror = (error) => {
-    console.error("SSE error:", error);
-    eventSource.close();
-  };
-
-  return eventSource;
-}
-
-function createFileTreeItem(
-  node: FileNode,
-  style: Style,
-  openFolders: Set<string> = new Set(),
-): HTMLElement {
-  const item = createElement(
-    "div",
-    style,
-    node.type === "directory" ? "treeFolder" : "treeFile",
-  );
-
-  // Create label with icon
-  const label = createElement("div", style, "treeLabel");
-  if (node.type === "directory") {
-    const isOpen = openFolders.has(node.path);
-    label.innerHTML = (isOpen ? "📂 " : "📁 ") + node.name;
-
-    const childContainer = createElement("div", style, "treeFolderChildren");
-    childContainer.dataset.path = node.path;
-    childContainer.style.display = isOpen ? "block" : "none";
-
-    // Add click handler for folders
-    label.addEventListener("click", () => {
-      const isHidden = childContainer.style.display === "none";
-      childContainer.style.display = isHidden ? "block" : "none";
-      label.innerHTML = (isHidden ? "📂 " : "📁 ") + node.name;
-    });
-
-    if (node.children) {
-      node.children.forEach((child) => {
-        childContainer.appendChild(
-          createFileTreeItem(child, style, openFolders),
-        );
-      });
-    }
-
-    item.appendChild(label);
-    item.appendChild(childContainer);
-  } else {
-    label.innerHTML = "📄 " + node.name;
-    item.appendChild(label);
-  }
-
-  return item;
-}
-
+// Initialize UI
 export async function initializeUI(style: Style = defaultStyle): Promise<void> {
   // CSS reset
   const styleElement = document.createElement("style");
@@ -180,7 +171,7 @@ export async function initializeUI(style: Style = defaultStyle): Promise<void> {
   const docView = createElement("div", style, "documentView");
   const metadata = createElement("div", style, "metadataPanel");
 
-  // Set up live updates for the tree
+  // Set up live updates
   const eventSource = setupFileTreeUpdates(tree, style);
 
   // Clean up on page unload
