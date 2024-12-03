@@ -14,8 +14,9 @@ type FileNode = {
   children?: FileNode[];
 };
 
-// Global state for folder open/closed states
+// Global state
 const openFolderPaths = new Set<string>();
+let selectedFilePath: string | null = null;
 
 // Core element generation
 function applyStyle(
@@ -39,8 +40,18 @@ function createElement(
   return element;
 }
 
+async function loadFileContent(path: string): Promise<string> {
+  const response = await fetch(`/api/file/${encodeURIComponent(path)}`);
+  if (!response.ok) throw new Error("Failed to load file");
+  return response.text();
+}
+
 // Tree view functions
-function createFileTreeItem(node: FileNode, style: Style): HTMLElement {
+function createFileTreeItem(
+  node: FileNode,
+  style: Style,
+  docView: HTMLElement,
+): HTMLElement {
   const item = createElement(
     "div",
     style,
@@ -70,7 +81,7 @@ function createFileTreeItem(node: FileNode, style: Style): HTMLElement {
 
     if (node.children) {
       node.children.forEach((child) => {
-        childContainer.appendChild(createFileTreeItem(child, style));
+        childContainer.appendChild(createFileTreeItem(child, style, docView));
       });
     }
 
@@ -78,23 +89,103 @@ function createFileTreeItem(node: FileNode, style: Style): HTMLElement {
     item.appendChild(childContainer);
   } else {
     label.innerHTML = "📄 " + node.name;
+    label.dataset.path = node.path;
+
+    // Add click handler for files
+    label.addEventListener("click", async () => {
+      // Update selection visual state
+      document.querySelectorAll(".treeLabel").forEach((el) => {
+        (el as HTMLElement).style.backgroundColor = "";
+      });
+      label.style.backgroundColor = "#e0e0e0";
+
+      selectedFilePath = node.path;
+
+      try {
+        const content = await loadFileContent(node.path);
+        displayFileContent(content, node.name, docView, style);
+      } catch (err) {
+        console.error("Failed to load file:", err);
+        docView.textContent = "Failed to load file";
+      }
+    });
+
     item.appendChild(label);
   }
 
   return item;
 }
 
-function setupFileTreeUpdates(treeContainer: HTMLElement, style: Style) {
+function displayFileContent(
+  content: string,
+  filename: string,
+  docView: HTMLElement,
+  style: Style,
+) {
+  docView.innerHTML = "";
+
+  if (
+    filename.endsWith(".ts") ||
+    filename.endsWith(".js") ||
+    filename.endsWith(".json")
+  ) {
+    const textArea = createElement(
+      "textarea",
+      style,
+      "textBuffer",
+    ) as HTMLTextAreaElement;
+    textArea.value = content;
+    textArea.spellcheck = false;
+    docView.appendChild(textArea);
+  } else {
+    // For now, treat all other files as plain text
+    const textArea = createElement(
+      "textarea",
+      style,
+      "textBuffer",
+    ) as HTMLTextAreaElement;
+    textArea.value = content;
+    docView.appendChild(textArea);
+  }
+}
+
+function setupFileTreeUpdates(
+  treeContainer: HTMLElement,
+  docView: HTMLElement,
+  style: Style,
+) {
   const eventSource = new EventSource("/api/changes");
 
-  eventSource.onmessage = (event) => {
+  eventSource.onmessage = async (event) => {
     const fileTree = JSON.parse(event.data) as FileNode[];
 
-    // Clear and rebuild tree, folder states are maintained in openFolderPaths
+    // Clear and rebuild tree
     treeContainer.innerHTML = "";
     fileTree.forEach((node) => {
-      treeContainer.appendChild(createFileTreeItem(node, style));
+      treeContainer.appendChild(createFileTreeItem(node, style, docView));
     });
+
+    // Restore file selection if it exists
+    if (selectedFilePath) {
+      const selectedLabel = treeContainer.querySelector(
+        `[data-path="${selectedFilePath}"]`,
+      ) as HTMLElement;
+      if (selectedLabel) {
+        selectedLabel.style.backgroundColor = "#e0e0e0";
+        // Reload the file content
+        try {
+          const content = await loadFileContent(selectedFilePath);
+          displayFileContent(
+            content,
+            selectedFilePath.split("/").pop() || "",
+            docView,
+            style,
+          );
+        } catch (err) {
+          console.error("Failed to reload file:", err);
+        }
+      }
+    }
   };
 
   eventSource.onerror = (error) => {
@@ -129,6 +220,7 @@ const defaultStyle: Style = {
     padding: "4px",
     cursor: "pointer",
     userSelect: "none",
+    borderRadius: "4px",
   },
   treeFolderChildren: {
     paddingLeft: "20px",
@@ -142,6 +234,17 @@ const defaultStyle: Style = {
     backgroundColor: "white",
     padding: "16px",
     minHeight: "100%",
+    display: "flex",
+  },
+  textBuffer: {
+    width: "100%",
+    height: "100%",
+    border: "none",
+    padding: "8px",
+    fontFamily: "monospace",
+    resize: "none",
+    backgroundColor: "transparent",
+    outline: "none",
   },
   metadataPanel: {
     width: "300px",
@@ -172,7 +275,7 @@ export async function initializeUI(style: Style = defaultStyle): Promise<void> {
   const metadata = createElement("div", style, "metadataPanel");
 
   // Set up live updates
-  const eventSource = setupFileTreeUpdates(tree, style);
+  const eventSource = setupFileTreeUpdates(tree, docView, style);
 
   // Clean up on page unload
   window.addEventListener("unload", () => {
