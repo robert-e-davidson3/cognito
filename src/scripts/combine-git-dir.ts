@@ -6,7 +6,14 @@ function getGitignore(directory: string) {
   const ig = ignore();
 
   // Add default git ignores
-  ig.add([".git", ".git/**", ".DS_Store", "node_modules", "node_modules/**"]);
+  ig.add([
+    ".git",
+    ".git/**",
+    ".DS_Store",
+    "node_modules",
+    "node_modules/**",
+    "package-lock.json",
+  ]);
 
   const gitignorePath = path.join(directory, ".gitignore");
   if (fs.existsSync(gitignorePath)) {
