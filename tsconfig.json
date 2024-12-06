@@ -1,4 +1,11 @@
 {
+  "compilerOptions": {
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noImplicitAny": true,
+    "noImplicitReturns": true
+  },
   "files": [],
   "references": [
     { "path": "./tsconfig.server.json" },

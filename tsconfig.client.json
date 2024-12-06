@@ -5,6 +5,7 @@
     "module": "ESNext",
     "lib": ["es2020", "dom"],
     "skipLibCheck": true,
+    "esModuleInterop": true,
     "sourceMap": true,
     "strict": true,
     "noImplicitAny": true,

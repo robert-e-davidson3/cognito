@@ -6,3 +6,4 @@ dist
 tsconfig.tsbuildinfo
 tsconfig.server.tsbuildinfo
 tsconfig.client.tsbuildinfo
+src/test/temp

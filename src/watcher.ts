@@ -1,4 +1,3 @@
-// src/watcher.ts
 import { watch } from "chokidar";
 import fs from "fs";
 import path from "path";
