@@ -32,30 +32,39 @@ export async function summarizeEmail(
 
     type: email
     participants:
+      # Include mentioned or involved people and organizations.
       - name: [full name]
         email: [email address if present, otherwise omit]
         address: [physical address if present, otherwise omit]
-      # repeat for each person mentioned
+      # repeat for each person or organization mentioned
     interesting_facts:
-      # 1-3 noteworthy or unusual pieces of information
-      - [fact 1]
-      - [fact 2]  # optional
-      - [fact 3]  # optional
+      # Include only items that are:
+      # - Unusual or unexpected for business email
+      # - Signal organizational patterns or changes
+      # - Highlight non-obvious relationships or dynamics
+      # - Reference concrete numbers or metrics
+      # Do NOT include routine business details
+      # Exclude this field if nothing matches these criteria
+      # Include as many items as match these criteria
     key_points:
-      # main points, action items, or important context
-      - [point 1]
-      - [point 2]
-      # add more as needed
+      # Include only:
+      # - Direct action items or requests
+      # - Hard deadlines or constraints
+      # - Critical business decisions
+      # - Changes to status quo
+      # Do NOT include general context or background info
+      # List all matching points, no maximum
+      # Exclude if no concrete points match criteria
     summary: >-
       [A concise 1-2 sentence summary of the entire email]
     meta: >-
-      [Optional: Include analytical insights about broader context and significance, such as:
-      - How this connects to larger business/historical events or patterns
-      - Notable organizational or industry dynamics at play
-      - Communication styles or behaviors typical of the era/industry/situation
-      - Underlying issues that may reflect broader trends
-      - Cultural or institutional patterns that provide context
-      Only include if you identify meaningful connections or patterns beyond the immediate content.]
+      # Only include if you see patterns like:
+      # - Changes in communication style over time
+      # - Power dynamics or org structure hints
+      # - Company culture indicators
+      # - Business strategy shifts
+      # - Risk or compliance concerns
+      # Leave empty if only routine business communication
 
     Email to analyze:
     ${content}`;
@@ -91,25 +100,22 @@ export async function summarizeCode(
         docstring:
           exists: [true/false]
           matches_implementation: [true/false/unknown]
-          # Only include summary if docstring exists or function's purpose is very clear
+        # Only include summary field if docstring is missing or unreliable
+        summary: [description of function purpose]
           summary: [brief description of what function does]
       # Repeat for each function
     imports:
       - [import statement or dependency]
-    interesting_facts:
-      # 1-3 notable aspects of the code
-      - [interesting implementation detail, pattern, or concern]
-    key_points:
-      # main points about the code's structure and purpose
-      - [key point about the code]
     summary: >-
       [A concise summary of what this code does and how]
     meta: >-
-      [Optional: Include broader context like:
-      - Notable design patterns or architectural choices
-      - Potential scalability or maintenance considerations
-      - Historical context of the technologies used
-      Only include if you identify meaningful patterns beyond the immediate code.]
+      # Only include if you see patterns like:
+      # - Architectural implications
+      # - Scalability considerations
+      # - Maintainability concerns
+      # - Security implications
+      # - Technical debt indicators
+      # Leave empty if standard implementation
 
     Code to analyze:
     ${content}`;
@@ -130,20 +136,33 @@ export async function summarizeText(
 
     type: text
     interesting_facts:
-      # 1-3 notable or unusual pieces of information
-      - [interesting fact 1]
-      - [interesting fact 2]  # optional
-      - [interesting fact 3]  # optional
+      # Include only items that are:
+      # - Counter-intuitive or surprising
+      # - Statistical or quantitative
+      # - Historically significant
+      # - Technically notable
+      # Do NOT include routine observations
+      # Include all matching facts, no maximum
+      # Exclude if nothing interesting found
+
     key_points:
-      # main points or important context
-      - [key point 1]
-      - [key point 2]
-      # add more as needed
+      # Include only:
+      # - Core arguments or claims
+      # - Critical evidence or support
+      # - Important caveats or limitations
+      # - Significant implications
+      # Do NOT include background or context
+      # List all relevant points, no maximum
+      # Exclude if no significant points found
     summary: >-
       [A concise 1-2 sentence summary of the text]
     meta: >-
-      [Optional: Include analytical insights about broader context and significance.
-      Only include if you identify meaningful patterns beyond the immediate content.]
+      # Only include if you see patterns like:
+      # - Historical or scientific significance
+      # - Methodological implications
+      # - Technical or domain-specific relevance
+      # - Broader research impact
+      # Leave empty if standard informational text
 
     Text to analyze:
     ${content}`;

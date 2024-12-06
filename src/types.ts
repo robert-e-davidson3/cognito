@@ -1,3 +1,5 @@
+// src/types.ts
+
 export interface DocumentRef {
   path: string;
   hashSha256Hex: string;
@@ -22,6 +24,7 @@ export type DocumentSummaryContent =
 
 // Base interface for all summary types
 interface BaseSummaryContent {
+  summary: string;
   meta?: string;
 }
 
@@ -32,23 +35,34 @@ export interface EmailSummaryContent extends BaseSummaryContent {
     email?: string;
     address?: string;
   }>;
-  interesting_facts: string[];
-  key_points: string[];
-  summary: string;
+  interesting_facts?: string[];
+  key_points?: string[];
 }
 
 export interface CodeSummaryContent extends BaseSummaryContent {
   type: "code";
   language: string;
-  functions: string[];
-  imports: string[];
-  summary: string;
+  imports?: string[];
+  functions: Array<{
+    name: string;
+    parameters: Array<{
+      name: string;
+      type: string;
+    }>;
+    return_type: string;
+    throws?: string[];
+    docstring: {
+      exists: boolean;
+      matches_implementation: boolean | "unknown";
+    };
+    summary?: string; // Only include if docstring missing/unreliable
+  }>;
 }
 
 export interface TextSummaryContent extends BaseSummaryContent {
   type: "text";
-  summary: string;
-  key_points: string[];
+  interesting_facts?: string[];
+  key_points?: string[];
 }
 
 export interface QueryContext {
