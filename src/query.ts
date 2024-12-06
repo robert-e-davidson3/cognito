@@ -73,13 +73,25 @@ export async function findRelevantDocs(
   return relevantDocs;
 }
 
-export function buildPrompt(
-  question: string,
-  docs: RelevantDocument[],
-): string {
+function buildPrompt(question: string, docs: RelevantDocument[]): string {
   const context = docs.map((doc) => doc.content).join("\n\n");
 
-  return `Context documents:\n${context}\n\nQuestion: ${question}`;
+  return `Context documents:
+${context}
+
+Question: ${question}
+
+Please provide a direct, concise answer with these guidelines:
+- Focus only on answering the specific question asked
+- Avoid repeating code unless absolutely necessary
+- Skip explanations unless explicitly requested
+- Use simple, clear language
+- Keep the response brief and to the point
+- When asked about connections or relationships:
+  - Do not assume correlation just because of shared terms or concepts
+  - Only mention details that are directly relevant to both items
+  - Be explicit about uncertainty or tenuous connections
+- Exclude details that aren't directly relevant to the question`;
 }
 
 export async function recordQuery(
