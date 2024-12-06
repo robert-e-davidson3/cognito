@@ -1,5 +1,6 @@
 import path from "path";
 import yaml from "yaml";
+import dedent from "dedent";
 import type { ClaudeClient } from "./claude-client";
 import type {
   DocumentSummaryContent,
@@ -23,7 +24,11 @@ export async function summarizeEmail(
   claude: ClaudeClient,
   content: string,
 ): Promise<EmailSummaryContent> {
-  const prompt = `Analyze this email and provide output in YAML format following exactly this structure:
+  const prompt = dedent`
+    Analyze this email and provide output in YAML format following exactly this structure.
+    Do not add any formatting, markers, quotes, or other content.
+    The response must be pure YAML, starting with 'type: email' with no prefixes or suffixes.
+    Structure:
 
     type: email
     participants:
@@ -64,7 +69,11 @@ export async function summarizeCode(
   content: string,
   language: string,
 ): Promise<CodeSummaryContent> {
-  const prompt = `Analyze this ${language} code and provide output in YAML format following exactly this structure:
+  const prompt = dedent`
+    Analyze this ${language} code and provide output in YAML format following exactly this structure.
+    Do not add any formatting, markers, quotes, or other content.
+    The response must be pure YAML, starting with 'type: code' with no prefixes or suffixes.
+    Structure:
 
     type: code
     language: ${language}
@@ -72,8 +81,10 @@ export async function summarizeCode(
       - name: [function name]
         parameters:
           - name: [param name]
-            type: [param type]
-        return_type: [return type]
+            type: >-
+              [param type - use block scalar for complex types]
+        return_type: >-
+          [return type - use block scalar for complex types]
         throws:
           # Include only explicitly documented/obvious exceptions, do not guess
           - [exception type and when it's thrown]
@@ -111,7 +122,11 @@ export async function summarizeText(
   claude: ClaudeClient,
   content: string,
 ): Promise<TextSummaryContent> {
-  const prompt = `Analyze this text and provide output in YAML format following exactly this structure:
+  const prompt = dedent`
+    Analyze this text and provide output in YAML format following exactly this structure.
+    Do not add any formatting, markers, quotes, or other content.
+    The response must be pure YAML, starting with 'type: text' with no prefixes or suffixes.
+    Structure:
 
     type: text
     interesting_facts:
