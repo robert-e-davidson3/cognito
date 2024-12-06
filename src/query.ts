@@ -118,11 +118,12 @@ export async function executeQuery(
   docStore: DocumentStore,
   queryStore: QueryStore,
   question: string,
+  maxInputChars: number = 100000,
 ): Promise<string> {
   const relevantDocs = await findRelevantDocs(
     docStore,
     question,
-    MAX_INPUT_CHARS,
+    maxInputChars,
   );
   const prompt = buildPrompt(question, relevantDocs);
   const response = await claude.sendMessage(prompt);

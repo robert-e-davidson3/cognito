@@ -9,7 +9,6 @@ import dotenv from "dotenv";
 
 // Load environment variables
 dotenv.config();
-
 async function runTest() {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error("ANTHROPIC_API_KEY environment variable is required");
@@ -97,9 +96,9 @@ function formatCurrency(value: number): string {
     }
   }
 
-  console.log("Running test queries...");
+  console.log("Running test queries with full content...");
 
-  // Test queries
+  // Test queries with full content
   const queries = [
     "What was the Q3 revenue mentioned in the email?",
     "What does the code do with negative numbers?",
@@ -107,8 +106,29 @@ function formatCurrency(value: number): string {
   ];
 
   for (const question of queries) {
-    console.log(`\nQuery: ${question}`);
-    const response = await executeQuery(claude, docStore, queryStore, question);
+    console.log(`\nQuery (full content): ${question}`);
+    const response = await executeQuery(
+      claude,
+      docStore,
+      queryStore,
+      question,
+      100000,
+    );
+    console.log(`Response: ${response}`);
+  }
+
+  console.log("\nRunning test queries with summaries only...");
+
+  // Test same queries with summaries only
+  for (const question of queries) {
+    console.log(`\nQuery (summaries): ${question}`);
+    const response = await executeQuery(
+      claude,
+      docStore,
+      queryStore,
+      question,
+      0,
+    );
     console.log(`Response: ${response}`);
   }
 
