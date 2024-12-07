@@ -102,7 +102,12 @@ function formatCurrency(value: number): string {
       const content = await fs.promises.readFile(docPath, "utf8");
       const summary = await summarizeContent(claude, docPath, content);
       const ref = await docStore.addDocument(docPath);
-      await docStore.saveSummary(docPath, ref.hashSha256Hex, summary);
+      await docStore.saveSummary(
+        docPath,
+        ref.hashSha256Hex,
+        summary,
+        claude.cheapModel,
+      );
     }
   }
 

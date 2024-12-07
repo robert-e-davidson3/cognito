@@ -51,6 +51,7 @@ export class DocumentStore {
     docPath: string,
     hashSha256Hex: string,
     content: DocumentSummaryContent,
+    model: string,
   ): Promise<void> {
     const summaryPath = this.getSummaryPath(docPath);
     let summaryFile: DocumentSummaryFile;
@@ -71,6 +72,7 @@ export class DocumentStore {
       hashSha256Hex,
       fileSizeBytes: stats.size,
       extractedAtUnixMs: Date.now(),
+      model,
       content,
     });
 

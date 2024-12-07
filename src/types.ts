@@ -1,5 +1,3 @@
-// src/types.ts
-
 export interface DocumentRef {
   path: string;
   hashSha256Hex: string;
@@ -12,6 +10,7 @@ export interface DocumentSummaryFile {
     hashSha256Hex: string;
     fileSizeBytes: number;
     extractedAtUnixMs: number;
+    model: string;
     content: DocumentSummaryContent;
   }>;
 }

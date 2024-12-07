@@ -1,7 +1,13 @@
-import { ClaudeClient } from "../claude-client";
+import { ClaudeClient, ClaudeConfig } from "../claude-client";
 import dotenv from "dotenv";
 
 dotenv.config();
+
+const CLAUDE_CONFIG: ClaudeConfig = {
+  apiKey: process.env.ANTHROPIC_API_KEY || "",
+  cheapModel: "claude-3-haiku-20240307",
+  qualityModel: "claude-3-sonnet-20240229",
+};
 
 const testEmail = `
 From: John Smith <john.smith@enron.com>
@@ -33,11 +39,15 @@ async function runTest() {
     throw new Error("ANTHROPIC_API_KEY not found in environment");
   }
 
-  const client = new ClaudeClient(process.env.ANTHROPIC_API_KEY);
+  const claude = new ClaudeClient({
+    ...CLAUDE_CONFIG,
+    apiKey: process.env.ANTHROPIC_API_KEY,
+  });
 
   try {
-    const summary = await client.summarizeEmail(testEmail);
+    const summary = await claude.cheapQuery(testEmail);
     console.log("Summary Output:\n", summary);
+    console.log("Model Used:", claude.cheapModel);
   } catch (error) {
     console.error("Error:", error);
   }
