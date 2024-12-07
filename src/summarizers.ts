@@ -44,8 +44,9 @@ export async function summarizeEmail(
       # - Highlight non-obvious relationships or dynamics
       # - Reference concrete numbers or metrics
       # Do NOT include routine business details
-      # Exclude this field if nothing matches these criteria
       # Include as many items as match these criteria
+      # Combine similar items; split dissimilar items.
+      # Exclude this field if nothing matches these criteria
     key_points:
       # Include only:
       # - Direct action items or requests
@@ -54,6 +55,7 @@ export async function summarizeEmail(
       # - Changes to status quo
       # Do NOT include general context or background info
       # List all matching points, no maximum
+      # Combine similar items; split dissimilar items.
       # Exclude if no concrete points match criteria
     summary: >-
       [A concise 1-2 sentence summary of the entire email]
