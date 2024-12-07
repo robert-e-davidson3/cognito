@@ -1,5 +1,5 @@
 import fs from "fs";
-import type { ClaudeClient } from "./claude-client";
+import { ClaudeClient } from "./claude-client";
 import type { DocumentStore } from "./document-store";
 import type { QueryStore } from "./query-store";
 import type {
@@ -215,6 +215,7 @@ export async function recordQuery(
   question: string,
   docs: RelevantDocument[],
   response: string,
+  model: string,
 ): Promise<void> {
   const queryContext: QueryContext = {
     question,
@@ -224,6 +225,7 @@ export async function recordQuery(
     responseChars: response.length,
     timestampUnixMs: Date.now(),
     response,
+    model,
   };
 
   await queryStore.addQuery(queryContext);
@@ -245,6 +247,12 @@ export async function executeQuery(
   );
   const prompt = buildPrompt(question, relevantDocs);
   const response = await claude.qualityQuery(prompt);
-  await recordQuery(queryStore, question, relevantDocs, response);
+  await recordQuery(
+    queryStore,
+    question,
+    relevantDocs,
+    response,
+    claude.qualityModel,
+  );
   return response;
 }

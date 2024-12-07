@@ -72,6 +72,7 @@ export interface QueryContext {
   responseChars: number;
   timestampUnixMs: number;
   response: string;
+  model: string;
 }
 
 export interface QueryHistory {

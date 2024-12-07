@@ -8,8 +8,8 @@ export interface ClaudeConfig {
 
 export class ClaudeClient {
   private client: Anthropic;
-  private cheapModel: string;
-  private qualityModel: string;
+  readonly cheapModel: string;
+  readonly qualityModel: string;
 
   constructor(config: ClaudeConfig) {
     this.client = new Anthropic({ apiKey: config.apiKey });
