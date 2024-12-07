@@ -142,6 +142,7 @@ Create an intelligent document analysis system that understands relationships be
 * Simple UI partially implemented
 * Model selection implemented, but hardcoded
 * Summary storage working
+* Holding off on adding entrypoints - just use tests for now.
 
 ### Near-term TODOs
 1. Add token tracking
