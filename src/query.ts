@@ -142,6 +142,7 @@ export async function findRelevantDocs(
   docStore: DocumentStore,
   question: string,
   maxTotalChars: number,
+  useSummaryThreshold: number = 1000, // If document is larger than this, try using summary
 ): Promise<RelevantDocument[]> {
   const docs = docStore.listDocuments();
   const relevantDocs: RelevantDocument[] = [];
@@ -151,25 +152,29 @@ export async function findRelevantDocs(
     const doc = await loadDocument(docStore, path);
     if (!doc) continue;
 
-    if (totalChars + doc.contentChars <= maxTotalChars) {
-      relevantDocs.push(doc);
-      totalChars += doc.contentChars;
-    } else {
-      // Try using summary instead
-      const summary = await docStore.getLatestSummary(path);
-      if (!summary) continue;
-
-      const formattedSummary = formatSummary(summary);
-      const summaryDoc = {
-        ref: doc.ref,
-        contentChars: formattedSummary.length,
-        content: formattedSummary,
-      };
-
-      if (totalChars + summaryDoc.contentChars <= maxTotalChars) {
-        relevantDocs.push(summaryDoc);
-        totalChars += summaryDoc.contentChars;
+    // If document is small enough, just use it directly
+    if (doc.contentChars <= useSummaryThreshold) {
+      if (totalChars + doc.contentChars <= maxTotalChars) {
+        relevantDocs.push(doc);
+        totalChars += doc.contentChars;
       }
+      continue;
+    }
+
+    // Document is large, try using summary
+    const summary = await docStore.getLatestSummary(path);
+    if (!summary) continue;
+
+    const formattedSummary = formatSummary(summary);
+    const summaryDoc = {
+      ref: doc.ref,
+      contentChars: formattedSummary.length,
+      content: formattedSummary,
+    };
+
+    if (totalChars + summaryDoc.contentChars <= maxTotalChars) {
+      relevantDocs.push(summaryDoc);
+      totalChars += summaryDoc.contentChars;
     }
 
     if (totalChars >= maxTotalChars) break;
@@ -189,17 +194,20 @@ ${context}
 
 Question: ${question}
 
-Please provide a direct, concise answer following these STRICT requirements:
-- If you cannot find specific information in the provided context, say "I cannot find that information in the available context"
-- Never make assumptions or infer details that aren't explicitly stated
-- If only partial information is available, clearly state what is and isn't known
+Please provide a direct, concise answer following these requirements:
+- Never invent or state specific numbers that don't appear in the context
+- You may make reasonable logical connections between related information
+- If you cannot find a specific detail being asked about, say so directly
 - When asked about connections or relationships:
-  - Do not assume correlation just because of shared terms or concepts
+  - You may point out logical relationships between items
   - Only mention details that are directly relevant to both items
-  - Be explicit about uncertainty or tenuous connections
+  - Be explicit about uncertainty when connections are tenuous
 - Keep responses brief and focused
 - Exclude details that aren't directly relevant to the question
-- If working with numerical values, only state numbers that appear explicitly in the context`;
+
+Absolutely critical: If asked about specific values (like dates, amounts, numbers), 
+only provide numbers that explicitly appear in the context. Never make up or infer
+specific values that aren't present.`;
 }
 
 export async function recordQuery(
@@ -226,12 +234,14 @@ export async function executeQuery(
   docStore: DocumentStore,
   queryStore: QueryStore,
   question: string,
-  maxInputChars: number = 100000,
+  maxInputChars: number = 250000,
+  useSummaryThreshold: number = 1000, // If document is larger than this, try using summary
 ): Promise<string> {
   const relevantDocs = await findRelevantDocs(
     docStore,
     question,
     maxInputChars,
+    useSummaryThreshold,
   );
   const prompt = buildPrompt(question, relevantDocs);
   const response = await claude.sendMessage(prompt);

@@ -112,7 +112,7 @@ function formatCurrency(value: number): string {
       docStore,
       queryStore,
       question,
-      100000,
+      250000,
     );
     console.log(`Response: ${response}`);
   }
@@ -127,6 +127,7 @@ function formatCurrency(value: number): string {
       docStore,
       queryStore,
       question,
+      250000,
       0,
     );
     console.log(`Response: ${response}`);
