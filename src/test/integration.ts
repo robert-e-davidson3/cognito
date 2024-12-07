@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { ClaudeClient } from "../claude-client";
+import { ClaudeClient, ClaudeConfig } from "../claude-client";
 import { DocumentStore } from "../document-store";
 import { QueryStore } from "../query-store";
 import { summarizeContent } from "../summarizers";
@@ -9,6 +9,13 @@ import dotenv from "dotenv";
 
 // Load environment variables
 dotenv.config();
+
+const CLAUDE_CONFIG: ClaudeConfig = {
+  apiKey: process.env.ANTHROPIC_API_KEY || "",
+  cheapModel: "claude-3-haiku-20240307",
+  qualityModel: "claude-3-sonnet-20240229",
+};
+
 async function runTest() {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error("ANTHROPIC_API_KEY environment variable is required");
@@ -76,7 +83,10 @@ function formatCurrency(value: number): string {
   fs.writeFileSync(docListPath, `${emailPath}\n${codePath}`);
 
   // Initialize everything
-  const claude = new ClaudeClient(process.env.ANTHROPIC_API_KEY);
+  const claude = new ClaudeClient({
+    ...CLAUDE_CONFIG,
+    apiKey: process.env.ANTHROPIC_API_KEY,
+  });
   const docStore = new DocumentStore({
     summaryDirPath: summaryDir,
     documentListPath: docListPath,

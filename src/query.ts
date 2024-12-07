@@ -244,7 +244,7 @@ export async function executeQuery(
     useSummaryThreshold,
   );
   const prompt = buildPrompt(question, relevantDocs);
-  const response = await claude.sendMessage(prompt);
+  const response = await claude.qualityQuery(prompt);
   await recordQuery(queryStore, question, relevantDocs, response);
   return response;
 }

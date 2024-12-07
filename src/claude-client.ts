@@ -1,15 +1,25 @@
 import Anthropic from "@anthropic-ai/sdk";
 
+export interface ClaudeConfig {
+  apiKey: string;
+  cheapModel: string;
+  qualityModel: string;
+}
+
 export class ClaudeClient {
   private client: Anthropic;
+  private cheapModel: string;
+  private qualityModel: string;
 
-  constructor(apiKey: string) {
-    this.client = new Anthropic({ apiKey });
+  constructor(config: ClaudeConfig) {
+    this.client = new Anthropic({ apiKey: config.apiKey });
+    this.cheapModel = config.cheapModel;
+    this.qualityModel = config.qualityModel;
   }
 
-  async sendMessage(content: string): Promise<string> {
+  protected async sendMessage(content: string, model: string): Promise<string> {
     const message = await this.client.messages.create({
-      model: "claude-3-haiku-20240307",
+      model,
       max_tokens: 1024,
       messages: [
         {
@@ -27,5 +37,13 @@ export class ClaudeClient {
     }
 
     return contentPart.text;
+  }
+
+  async cheapQuery(content: string): Promise<string> {
+    return this.sendMessage(content, this.cheapModel);
+  }
+
+  async qualityQuery(content: string): Promise<string> {
+    return this.sendMessage(content, this.qualityModel);
   }
 }

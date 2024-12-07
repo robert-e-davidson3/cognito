@@ -75,7 +75,7 @@ export async function summarizeEmail(
     Email to analyze:
     ${content}`;
 
-  const response = await claude.sendMessage(prompt);
+  const response = await claude.cheapQuery(prompt);
   return parseClaudeResponse<EmailSummaryContent>(response, "email");
 }
 
@@ -108,7 +108,6 @@ export async function summarizeCode(
           matches_implementation: [true/false/unknown]
         # Only include summary field if docstring is missing or unreliable
         summary: [description of function purpose]
-          summary: [brief description of what function does]
       # Repeat for each function
     imports:
       - [import statement or dependency]
@@ -126,7 +125,7 @@ export async function summarizeCode(
     Code to analyze:
     ${content}`;
 
-  const response = await claude.sendMessage(prompt);
+  const response = await claude.cheapQuery(prompt);
   return parseClaudeResponse<CodeSummaryContent>(response, "code");
 }
 
@@ -173,7 +172,7 @@ export async function summarizeText(
     Text to analyze:
     ${content}`;
 
-  const response = await claude.sendMessage(prompt);
+  const response = await claude.cheapQuery(prompt);
   return parseClaudeResponse<TextSummaryContent>(response, "text");
 }
 
