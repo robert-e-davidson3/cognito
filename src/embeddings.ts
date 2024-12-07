@@ -1,5 +1,5 @@
 // src/embeddings.ts
-import { pipeline, FeatureExtractionPipeline } from "@xenova/transformers";
+import type { FeatureExtractionPipeline } from "@xenova/transformers";
 
 export class EmbeddingsService {
   private pipe: FeatureExtractionPipeline | null = null;
@@ -17,25 +17,31 @@ export class EmbeddingsService {
 
   private async initializePipeline(): Promise<FeatureExtractionPipeline> {
     if (!this.pipe) {
-      let pipe = await pipeline("feature-extraction", this.modelName);
-      if (pipe === null) {
+      const { pipeline } = await import("@xenova/transformers");
+      const pipe = await pipeline("feature-extraction", this.modelName);
+      if (!pipe) {
         throw new Error(`Failed to load pipeline for model ${this.modelName}`);
       }
-      this.pipe = pipe;
+      this.pipe = pipe as FeatureExtractionPipeline;
     }
     return this.pipe;
   }
 
   async getEmbedding(text: string): Promise<number[]> {
     const pipe = await this.initializePipeline();
-    const result = await pipe(text, { pooling: "mean", normalize: true });
+    const result = await pipe(text, {
+      pooling: "mean" as const,
+      normalize: true,
+    });
     return Array.from(result.data);
   }
 
   async getEmbeddings(texts: string[]): Promise<number[][]> {
     const pipe = await this.initializePipeline();
     const results = await Promise.all(
-      texts.map((text) => pipe(text, { pooling: "mean", normalize: true })),
+      texts.map((text) =>
+        pipe(text, { pooling: "mean" as const, normalize: true }),
+      ),
     );
     return results.map((result) => Array.from(result.data));
   }
