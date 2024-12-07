@@ -43,9 +43,13 @@ export async function summarizeEmail(
       # - Signal organizational patterns or changes
       # - Highlight non-obvious relationships or dynamics
       # - Reference concrete numbers or metrics
+      # When facts are related, combine them into a single entry. Examples:
+      # - If revenue grew by X% to reach $Y, combine both facts
+      # - If X employees were hired reaching total of Y, combine both facts
+      # - If project A was completed under budget B saving C, combine all facts
       # Do NOT include routine business details
-      # Include as many items as match these criteria
-      # Combine similar items; split dissimilar items.
+      # Do NOT split related numerical facts into separate entries
+      # Order from most significant to least significant
       # Exclude this field if nothing matches these criteria
     key_points:
       # Include only:
