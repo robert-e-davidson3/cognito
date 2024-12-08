@@ -1,6 +1,7 @@
 import { watch } from "chokidar";
-import fs from "fs";
-import path from "path";
+import { stat, readdir } from "fs/promises";
+import { basename, join } from "path";
+import { resolve } from "path";
 
 export type FileNode = {
   name: string;
@@ -49,7 +50,7 @@ export class FileWatcher {
   }
 
   async addPath(dirPath: string) {
-    const absPath = path.resolve(dirPath);
+    const absPath = resolve(dirPath);
     if (this.watchedPaths.has(absPath)) return;
 
     this.watchedPaths.add(absPath);
@@ -57,7 +58,7 @@ export class FileWatcher {
   }
 
   removePath(dirPath: string) {
-    const absPath = path.resolve(dirPath);
+    const absPath = resolve(dirPath);
     this.watchedPaths.delete(absPath);
     this.watcher.unwatch(absPath);
   }
@@ -70,8 +71,8 @@ export class FileWatcher {
   }
 
   private async scanDirectory(dirPath: string): Promise<FileNode> {
-    const stats = await fs.promises.stat(dirPath);
-    const name = path.basename(dirPath);
+    const stats = await stat(dirPath);
+    const name = basename(dirPath);
 
     if (!stats.isDirectory()) {
       return {
@@ -81,9 +82,9 @@ export class FileWatcher {
       };
     }
 
-    const entries = await fs.promises.readdir(dirPath);
+    const entries = await readdir(dirPath);
     const children = await Promise.all(
-      entries.map((entry) => this.scanDirectory(path.join(dirPath, entry))),
+      entries.map((entry) => this.scanDirectory(join(dirPath, entry))),
     );
 
     return {

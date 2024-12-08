@@ -1,12 +1,19 @@
-import fs from "fs";
-import crypto from "crypto";
-import path from "path";
-import yaml from "yaml";
+import { createHash } from "crypto";
+import {
+  mkdir,
+  mkdirSync,
+  readFile,
+  readFileSync,
+  stat,
+  writeFile,
+} from "fs/promises";
+import { dirname, join } from "path";
+import { parse, stringify } from "yaml";
 import type {
   DocumentRef,
   DocumentSummaryFile,
   DocumentSummaryContent,
-} from "./types";
+} from "./types.js";
 
 export interface DocumentStoreConfig {
   summaryDirPath: string;
@@ -20,20 +27,17 @@ export class DocumentStore {
 
   constructor(config: DocumentStoreConfig) {
     this.summaryDirPath = config.summaryDirPath;
-    fs.mkdirSync(this.summaryDirPath, { recursive: true });
+    mkdirSync(this.summaryDirPath, { recursive: true });
 
     // Read paths from file
-    const content = fs.readFileSync(config.documentListPath, "utf8");
+    const content = readFileSync(config.documentListPath, "utf8");
     const paths = content.split("\n").filter((p) => p.trim());
     paths.forEach((p) => this.docPaths.add(p));
   }
 
   async addDocument(path: string): Promise<DocumentRef> {
-    const content = await fs.promises.readFile(path);
-    const hashSha256Hex = crypto
-      .createHash("sha256")
-      .update(content)
-      .digest("hex");
+    const content = await readFile(path);
+    const hashSha256Hex = createHash("sha256").update(content).digest("hex");
 
     this.docPaths.add(path);
     return { path, hashSha256Hex };
@@ -44,7 +48,7 @@ export class DocumentStore {
   }
 
   private getSummaryPath(docPath: string): string {
-    return path.join(this.summaryDirPath, `${docPath}.yaml`);
+    return join(this.summaryDirPath, `${docPath}.yaml`);
   }
 
   async saveSummary(
@@ -57,8 +61,8 @@ export class DocumentStore {
     let summaryFile: DocumentSummaryFile;
 
     try {
-      const existingContent = await fs.promises.readFile(summaryPath, "utf8");
-      summaryFile = yaml.parse(existingContent);
+      const existingContent = await readFile(summaryPath, "utf8");
+      summaryFile = parse(existingContent);
     } catch (err) {
       summaryFile = {
         path: docPath,
@@ -66,7 +70,7 @@ export class DocumentStore {
       };
     }
 
-    const stats = await fs.promises.stat(docPath);
+    const stats = await stat(docPath);
 
     summaryFile.summaries.push({
       hashSha256Hex,
@@ -76,17 +80,14 @@ export class DocumentStore {
       content,
     });
 
-    await fs.promises.mkdir(path.dirname(summaryPath), { recursive: true });
-    await fs.promises.writeFile(summaryPath, yaml.stringify(summaryFile));
+    await mkdir(dirname(summaryPath), { recursive: true });
+    await writeFile(summaryPath, stringify(summaryFile));
   }
 
   async getSummaries(docPath: string): Promise<DocumentSummaryFile | null> {
     try {
-      const content = await fs.promises.readFile(
-        this.getSummaryPath(docPath),
-        "utf8",
-      );
-      return yaml.parse(content);
+      const content = await readFile(this.getSummaryPath(docPath), "utf8");
+      return parse(content);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw err;
@@ -105,9 +106,8 @@ export class DocumentStore {
     const summaries = await this.getSummaries(docPath);
     if (!summaries || summaries.summaries.length === 0) return true;
 
-    const content = await fs.promises.readFile(docPath);
-    const currentHashSha256Hex = crypto
-      .createHash("sha256")
+    const content = await readFile(docPath);
+    const currentHashSha256Hex = createHash("sha256")
       .update(content)
       .digest("hex");
 

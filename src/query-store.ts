@@ -1,10 +1,11 @@
-import fs from "fs";
-import yaml from "yaml";
-import type { QueryContext, QueryHistory } from "./types";
+import { readFile, writeFile } from "fs/promises";
+import { existsSync } from "fs";
+import { parse, stringify } from "yaml";
+import type { QueryContext, QueryHistory } from "./types.js";
 
 function parseQueryHistory(response: string, context: string): QueryHistory {
   try {
-    return yaml.parse(response);
+    return parse(response);
   } catch (err) {
     console.error(
       `Failed to parse Query History at ${context}. Content was:\n${response}`,
@@ -22,26 +23,26 @@ export class QueryStore {
   }
 
   private ensureHistoryFileExists(): void {
-    if (!fs.existsSync(this.historyPath)) {
+    if (!existsSync(this.historyPath)) {
       const emptyHistory: QueryHistory = {
         path: this.historyPath,
         queries: [],
       };
-      fs.writeFileSync(this.historyPath, yaml.stringify(emptyHistory));
+      writeFile(this.historyPath, stringify(emptyHistory));
     }
   }
 
   async addQuery(query: QueryContext): Promise<void> {
-    const content = await fs.promises.readFile(this.historyPath, "utf8");
+    const content = await readFile(this.historyPath, "utf8");
     const history = parseQueryHistory(content, this.historyPath);
 
     history.queries.push(query);
 
-    await fs.promises.writeFile(this.historyPath, yaml.stringify(history));
+    await writeFile(this.historyPath, stringify(history));
   }
 
   async getQueries(): Promise<QueryContext[]> {
-    const content = await fs.promises.readFile(this.historyPath, "utf8");
+    const content = await readFile(this.historyPath, "utf8");
     const history = parseQueryHistory(content, this.historyPath);
     return history.queries;
   }

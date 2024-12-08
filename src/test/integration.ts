@@ -1,14 +1,20 @@
-import fs from "fs";
-import path from "path";
-import { ClaudeClient, ClaudeConfig } from "../claude-client";
-import { DocumentStore } from "../document-store";
-import { QueryStore } from "../query-store";
-import { summarizeContent } from "../summarizers";
-import { executeQuery } from "../query";
-import dotenv from "dotenv";
+import { mkdir, rmSync, writeFile } from "fs/promises";
+import { existsSync } from "fs";
+import { join } from "path";
+import { fileURLToPath } from "url";
+import { ClaudeClient, ClaudeConfig } from "../claude-client.js";
+import { DocumentStore } from "../document-store.js";
+import { QueryStore } from "../query-store.js";
+import { summarizeContent } from "../summarizers.js";
+import { executeQuery } from "../query.js";
+import { config } from "dotenv";
 
 // Load environment variables
-dotenv.config();
+config();
+
+// Get __dirname equivalent in ESM
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 const CLAUDE_CONFIG: ClaudeConfig = {
   apiKey: process.env.ANTHROPIC_API_KEY || "",
@@ -22,20 +28,20 @@ async function runTest() {
   }
 
   // Set up temp directories and files
-  const testDir = path.join(__dirname, "temp");
-  const summaryDir = path.join(testDir, "summaries");
-  const historyPath = path.join(testDir, "query_history.yaml");
-  const docListPath = path.join(testDir, "docs.txt");
+  const testDir = join(__dirname, "temp");
+  const summaryDir = join(testDir, "summaries");
+  const historyPath = join(testDir, "query_history.yaml");
+  const docListPath = join(testDir, "docs.txt");
 
   // Clean up from previous runs
-  if (fs.existsSync(testDir)) {
-    fs.rmSync(testDir, { recursive: true });
+  if (existsSync(testDir)) {
+    rmSync(testDir, { recursive: true });
   }
-  fs.mkdirSync(testDir, { recursive: true });
+  await mkdir(testDir, { recursive: true });
 
   // Create test documents
-  const emailPath = path.join(testDir, "test.eml");
-  fs.writeFileSync(
+  const emailPath = join(testDir, "test.eml");
+  await writeFile(
     emailPath,
     `
 From: Alice <alice@example.com>
@@ -57,8 +63,8 @@ Alice
   `,
   );
 
-  const codePath = path.join(testDir, "example.ts");
-  fs.writeFileSync(
+  const codePath = join(testDir, "example.ts");
+  await writeFile(
     codePath,
     `
 /**
@@ -80,7 +86,7 @@ function formatCurrency(value: number): string {
   );
 
   // Create document list
-  fs.writeFileSync(docListPath, `${emailPath}\n${codePath}`);
+  await writeFile(docListPath, `${emailPath}\n${codePath}`);
 
   // Initialize everything
   const claude = new ClaudeClient({
@@ -99,7 +105,7 @@ function formatCurrency(value: number): string {
   for (const docPath of [emailPath, codePath]) {
     if (await docStore.needsUpdate(docPath)) {
       console.log(`Summarizing ${docPath}...`);
-      const content = await fs.promises.readFile(docPath, "utf8");
+      const content = await readFile(docPath, "utf8");
       const summary = await summarizeContent(claude, docPath, content);
       const ref = await docStore.addDocument(docPath);
       await docStore.saveSummary(

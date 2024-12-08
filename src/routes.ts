@@ -1,8 +1,7 @@
-// src/routes.ts
 import { Router } from "express";
-import fs from "fs";
-import { FileWatcher } from "./watcher";
-import { MetadataStore } from "./metadata";
+import { readFile } from "fs/promises";
+import { FileWatcher } from "./watcher.js";
+import { MetadataStore } from "./metadata.js";
 
 export function createRoutes(watcher: FileWatcher, metadata: MetadataStore) {
   const router = Router();
@@ -21,7 +20,7 @@ export function createRoutes(watcher: FileWatcher, metadata: MetadataStore) {
   router.get("/file/:path(*)", async (req, res) => {
     try {
       const filePath = req.params.path;
-      const content = await fs.promises.readFile(filePath, "utf8");
+      const content = await readFile(filePath, "utf8");
       res.send(content);
     } catch (err) {
       res.status(500).send("Failed to read file");

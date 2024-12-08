@@ -1,7 +1,7 @@
-import fs from "fs";
-import { ClaudeClient } from "./claude-client";
-import type { DocumentStore } from "./document-store";
-import type { QueryStore } from "./query-store";
+import { readFile } from "fs/promises";
+import { ClaudeClient } from "./claude-client.js";
+import type { DocumentStore } from "./document-store.js";
+import type { QueryStore } from "./query-store.js";
 import type {
   QueryContext,
   DocumentRef,
@@ -9,7 +9,7 @@ import type {
   EmailSummaryContent,
   CodeSummaryContent,
   TextSummaryContent,
-} from "./types";
+} from "./types.js";
 
 function formatEmailSummary(summary: EmailSummaryContent): string {
   const parts: string[] = [];
@@ -125,7 +125,7 @@ async function loadDocument(
   path: string,
 ): Promise<RelevantDocument | null> {
   try {
-    const content = await fs.promises.readFile(path, "utf8");
+    const content = await readFile(path, "utf8");
     const ref = await docStore.addDocument(path);
     return {
       ref,
@@ -237,7 +237,7 @@ export async function executeQuery(
   queryStore: QueryStore,
   question: string,
   maxInputChars: number = 250000,
-  useSummaryThreshold: number = 1000, // If document is larger than this, try using summary
+  useSummaryThreshold: number = 1000,
 ): Promise<string> {
   const relevantDocs = await findRelevantDocs(
     docStore,

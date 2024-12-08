@@ -1,7 +1,7 @@
-import { ClaudeClient, ClaudeConfig } from "../claude-client";
-import dotenv from "dotenv";
+import { ClaudeClient, ClaudeConfig } from "../claude-client.js";
+import { config } from "dotenv";
 
-dotenv.config();
+config();
 
 const CLAUDE_CONFIG: ClaudeConfig = {
   apiKey: process.env.ANTHROPIC_API_KEY || "",
@@ -53,4 +53,4 @@ async function runTest() {
   }
 }
 
-runTest();
+runTest().catch(console.error);

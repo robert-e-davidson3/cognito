@@ -1,7 +1,6 @@
 // src/test/embeddings-test.ts
-import { EmbeddingsService } from "../embeddings";
+import { EmbeddingsService } from "../embeddings.js";
 
-// Helper function to calculate cosine similarity
 function cosineSimilarity(a: number[], b: number[]): number {
   const dotProduct = a.reduce((sum, val, i) => sum + val * b[i], 0);
   const magA = Math.sqrt(a.reduce((sum, val) => sum + val * val, 0));

@@ -15,13 +15,6 @@ export interface DocumentSummaryFile {
   }>;
 }
 
-export interface DocumentEmbedding {
-  text: string;
-  embedding: number[];
-  extractedAtUnixMs: number;
-  model: string;
-}
-
 // Union type for different kinds of summaries
 export type DocumentSummaryContent =
   | EmailSummaryContent
