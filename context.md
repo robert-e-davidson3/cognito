@@ -55,6 +55,9 @@ Create an intelligent document analysis system that understands relationships be
   * Handling length disparities between docs and summaries
   * Best chunking strategy for partial embeddings
   * Most effective similarity metrics
+  * Encoding could be float32 or something else:
+    https://huggingface.co/blog/embedding-quantization
+    Binary supposedly is almost as good with a 32x reduction in costs?
 * Caveats
   * Only judges similarity so only works for certain relationships.
 

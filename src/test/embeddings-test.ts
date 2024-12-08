@@ -12,7 +12,6 @@ async function testEmbeddings() {
   const service = EmbeddingsService.getInstance();
   console.time("Model Load");
 
-  // Test texts (similar pairs)
   const texts = [
     "The quick brown fox jumps over the lazy dog",
     "A lazy dog sleeps while the quick brown fox jumps",
@@ -21,14 +20,38 @@ async function testEmbeddings() {
   ];
 
   try {
-    // Get embeddings and measure time
     console.timeEnd("Model Load");
     console.time("Embedding Generation");
     const embeddings = await service.getEmbeddings(texts);
     console.timeEnd("Embedding Generation");
 
-    // Print dimensions
     console.log("\nEmbedding dimensions:", embeddings[0].length);
+
+    console.log("\nEmbeddings:");
+    for (let i = 0; i < texts.length; i++) {
+      const text = texts[i];
+      const embedding = embeddings[i];
+
+      // Encode
+      const encoded = Buffer.from(new Float32Array(embedding).buffer).toString(
+        "base64",
+      );
+
+      // Decode - properly handle buffer offset and length
+      const decodedBuffer = Buffer.from(encoded, "base64");
+      const decoded = new Float32Array(
+        decodedBuffer.buffer,
+        decodedBuffer.byteOffset,
+        decodedBuffer.length / 4,
+      );
+
+      console.log(`\nEncoded length: ${encoded.length}`);
+      console.log(`Decoded length: ${decoded.length}`);
+      console.log(`Embedding length: ${embedding.length}`);
+      console.log(`First vector: ${embedding[0]}`);
+      console.log(`First vector, decoded: ${decoded[0]}`);
+      console.log(`text: "${text}", encoded: ${encoded}`);
+    }
 
     // Compare similarities
     console.log("\nSimilarity Matrix:");
