@@ -1,16 +1,17 @@
-import { mkdir, rmSync, writeFile } from "fs/promises";
-import { existsSync } from "fs";
-import { join } from "path";
+import { mkdir, writeFile, readFile } from "fs/promises";
+import { existsSync, rmSync } from "fs";
+import { join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { config as dotenv } from "dotenv";
+
 import { ClaudeClient, ClaudeConfig } from "../claude-client.js";
 import { DocumentStore } from "../document-store.js";
 import { QueryStore } from "../query-store.js";
 import { summarizeContent } from "../summarizers.js";
 import { executeQuery } from "../query.js";
-import { config } from "dotenv";
 
 // Load environment variables
-config();
+dotenv();
 
 // Get __dirname equivalent in ESM
 const __filename = fileURLToPath(import.meta.url);

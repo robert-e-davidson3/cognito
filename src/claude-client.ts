@@ -20,7 +20,7 @@ export class ClaudeClient {
   async sendMessage(content: string, model: string): Promise<string> {
     const message = await this.client.messages.create({
       model,
-      max_tokens: 1024 * 16,
+      max_tokens: 4096, // max for haiku
       messages: [
         {
           role: "user",

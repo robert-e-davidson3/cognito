@@ -1,4 +1,3 @@
-// src/embeddings.ts
 import type { FeatureExtractionPipeline } from "@xenova/transformers";
 
 export class EmbeddingsService {

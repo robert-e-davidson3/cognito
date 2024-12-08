@@ -1,12 +1,6 @@
 import { createHash } from "crypto";
-import {
-  mkdir,
-  mkdirSync,
-  readFile,
-  readFileSync,
-  stat,
-  writeFile,
-} from "fs/promises";
+import { mkdir, readFile, stat, writeFile } from "fs/promises";
+import { mkdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { parse, stringify } from "yaml";
 import type {

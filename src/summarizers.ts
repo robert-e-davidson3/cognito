@@ -1,17 +1,18 @@
-import path from "path";
-import yaml from "yaml";
+import { extname } from "path";
+import { parse, stringify } from "yaml";
+
 import dedent from "dedent";
-import type { ClaudeClient } from "./claude-client";
+import type { ClaudeClient } from "./claude-client.js";
 import type {
   DocumentSummaryContent,
   EmailSummaryContent,
   CodeSummaryContent,
   TextSummaryContent,
-} from "./types";
+} from "./types.js";
 
 function parseClaudeResponse<T>(response: string, context: string): T {
   try {
-    return yaml.parse(response);
+    return parse(response);
   } catch (err) {
     console.error(
       `Failed to parse Claude response for ${context}. Response was:\n${response}`,
@@ -182,7 +183,7 @@ export async function summarizeContent(
   filePath: string,
   content: string,
 ): Promise<DocumentSummaryContent> {
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = extname(filePath).toLowerCase();
 
   if (ext === ".eml" || ext === ".msg") {
     return summarizeEmail(claude, content);

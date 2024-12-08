@@ -55,6 +55,8 @@ Create an intelligent document analysis system that understands relationships be
   * Handling length disparities between docs and summaries
   * Best chunking strategy for partial embeddings
   * Most effective similarity metrics
+* Caveats
+  * Only judges similarity so only works for certain relationships.
 
 ### Cost Management
 * Token usage tracking
@@ -162,6 +164,7 @@ Create an intelligent document analysis system that understands relationships be
 * Security considerations for document access
 * Impact of document format on embedding effectiveness
 * Best evaluation metrics for summary quality
+* Can transformers.js be used for summarization?
 
 ### Future Considerations
 * Multi-user support

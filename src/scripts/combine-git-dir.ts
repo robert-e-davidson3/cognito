@@ -1,9 +1,10 @@
 import * as fs from "fs";
 import * as path from "path";
-import ignore from "ignore";
+
+import ignore, { Ignore } from "ignore";
 
 function getGitignore(directory: string) {
-  const ig = ignore();
+  const ig: Ignore = ignore.default();
 
   // Add default git ignores
   ig.add([
