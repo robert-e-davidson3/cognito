@@ -62,10 +62,11 @@ Create an intelligent document analysis system that understands relationships be
   * Only judges similarity so only works for certain relationships.
 
 ### Cost Management
-* Token usage tracking
-  * Track and store token counts for all LLM operations
-  * Add to both QueryContext and DocumentSummaryFile
-  * Analyze patterns to optimize model selection
+* Token usage tracking ✓
+  * Token counts tracked for all LLM operations
+  * Stored in both QueryContext and DocumentSummaryFile
+  * Usage stats available per operation
+  * Ready for cost analysis and optimization
 * Model selection optimization
   * Use cheap models (Claude Haiku, potentially Llama) for summarization
   * Reserve expensive models (Claude Sonnet) for complex queries
@@ -147,10 +148,12 @@ Create an intelligent document analysis system that understands relationships be
 * Simple UI partially implemented
 * Model selection implemented, but hardcoded
 * Summary storage working
-* Holding off on adding entrypoints - just use tests for now.
+* Token usage tracking implemented and tested
+* Cost tracking data structure ready
+* Holding off on adding entrypoints - just use tests for now
 
 ### Near-term TODOs
-1. Add token tracking
+1. ~~Add token tracking~~ ✓ Complete
 2. Implement basic relationship detection
 3. Enhance error handling
 4. Add unit tests
@@ -168,6 +171,9 @@ Create an intelligent document analysis system that understands relationships be
 * Impact of document format on embedding effectiveness
 * Best evaluation metrics for summary quality
 * Can transformers.js be used for summarization?
+* What cost thresholds should trigger model switching?
+* How to optimize token usage without sacrificing quality?
+* Should we implement automatic cost-based model selection?
 
 ### Future Considerations
 * Multi-user support
