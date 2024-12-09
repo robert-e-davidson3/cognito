@@ -3,6 +3,12 @@ export interface DocumentRef {
   hashSha256Hex: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
 // For storing the summary history of a single document
 export interface DocumentSummaryFile {
   path: string;
@@ -11,6 +17,7 @@ export interface DocumentSummaryFile {
     fileSizeBytes: number;
     extractedAtUnixMs: number;
     model: string;
+    tokenUsage: TokenUsage;
     content: DocumentSummaryContent;
   }>;
 }
@@ -54,7 +61,7 @@ export interface CodeSummaryContent extends BaseSummaryContent {
       exists: boolean;
       matches_implementation: boolean | "unknown";
     };
-    summary?: string; // Only include if docstring missing/unreliable
+    summary?: string;
   }>;
 }
 
@@ -72,6 +79,7 @@ export interface QueryContext {
   timestampUnixMs: number;
   response: string;
   model: string;
+  tokenUsage: TokenUsage;
 }
 
 export interface QueryHistory {

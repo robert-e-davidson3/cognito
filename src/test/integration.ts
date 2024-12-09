@@ -100,27 +100,49 @@ function formatCurrency(value: number): string {
   });
   const queryStore = new QueryStore(historyPath);
 
-  console.log("Summarizing documents...");
+  console.log("\n=== Starting Token Tracking Test ===\n");
+  console.log("1. Testing Document Summarization...");
+
+  // Track total tokens used
+  let totalSummaryTokens = 0;
 
   // Summarize both documents
   for (const docPath of [emailPath, codePath]) {
     if (await docStore.needsUpdate(docPath)) {
-      console.log(`Summarizing ${docPath}...`);
+      console.log(`\nSummarizing ${docPath}...`);
       const content = await readFile(docPath, "utf8");
-      const summary = await summarizeContent(claude, docPath, content);
+      const [summary, inputTokens, outputTokens] = await summarizeContent(
+        claude,
+        docPath,
+        content,
+      );
       const ref = await docStore.addDocument(docPath);
+
       await docStore.saveSummary(
         docPath,
         ref.hashSha256Hex,
         summary,
         claude.cheapModel,
+        inputTokens,
+        outputTokens,
       );
+
+      const totalTokens = inputTokens + outputTokens;
+      totalSummaryTokens += totalTokens;
+      console.log(`Token usage for ${docPath}:`);
+      console.log(`- Input tokens: ${inputTokens}`);
+      console.log(`- Output tokens: ${outputTokens}`);
+      console.log(`- Total tokens: ${totalTokens}`);
     }
   }
 
-  console.log("Running test queries with full content...");
+  console.log(`\nTotal tokens used for summarization: ${totalSummaryTokens}`);
 
-  // Test queries with full content
+  console.log("\n2. Testing Queries...");
+
+  // Track total query tokens
+  let totalQueryTokens = 0;
+
   const queries = [
     "What was the Q3 revenue mentioned in the email?",
     "What does the code do with negative numbers?",
@@ -128,7 +150,7 @@ function formatCurrency(value: number): string {
   ];
 
   for (const question of queries) {
-    console.log(`\nQuery (full content): ${question}`);
+    console.log(`\nQuery: ${question}`);
     const response = await executeQuery(
       claude,
       docStore,
@@ -136,35 +158,49 @@ function formatCurrency(value: number): string {
       question,
       250000,
     );
-    console.log(`Response: ${response}`);
+
+    // Get the latest query to access token usage
+    const queryHistory = await queryStore.getQueries();
+    const latestQuery = queryHistory[queryHistory.length - 1];
+
+    totalQueryTokens += latestQuery.tokenUsage.totalTokens;
+    console.log("Response:", response);
+    console.log("Token usage:");
+    console.log(`- Input tokens: ${latestQuery.tokenUsage.inputTokens}`);
+    console.log(`- Output tokens: ${latestQuery.tokenUsage.outputTokens}`);
+    console.log(`- Total tokens: ${latestQuery.tokenUsage.totalTokens}`);
   }
 
-  console.log("\nRunning test queries with summaries only...");
-
-  // Test same queries with summaries only
-  for (const question of queries) {
-    console.log(`\nQuery (summaries): ${question}`);
-    const response = await executeQuery(
-      claude,
-      docStore,
-      queryStore,
-      question,
-      250000,
-      0,
-    );
-    console.log(`Response: ${response}`);
-  }
+  console.log(`\nTotal tokens used for queries: ${totalQueryTokens}`);
+  console.log(
+    `\nGrand total tokens used: ${totalSummaryTokens + totalQueryTokens}`,
+  );
 
   // Verify everything was recorded
+  console.log("\n3. Verifying Records...");
+
   const summaries = await Promise.all([
     docStore.getSummaries(emailPath),
     docStore.getSummaries(codePath),
   ]);
-  console.log("\nDocument Summaries:", JSON.stringify(summaries, null, 2));
+  console.log("\nDocument Summaries with token usage:");
+  summaries.forEach((summary) => {
+    if (summary) {
+      console.log(`\nFile: ${summary.path}`);
+      summary.summaries.forEach((s) => {
+        console.log("Token usage:", s.tokenUsage);
+      });
+    }
+  });
 
   const queryHistory = await queryStore.getQueries();
-  console.log("\nQuery History:", JSON.stringify(queryHistory, null, 2));
+  console.log("\nQuery History with token usage:");
+  queryHistory.forEach((q, i) => {
+    console.log(`\nQuery ${i + 1}: ${q.question}`);
+    console.log("Token usage:", q.tokenUsage);
+  });
 }
 
 // Run the test
+console.log("Starting integration test...");
 runTest().catch(console.error);

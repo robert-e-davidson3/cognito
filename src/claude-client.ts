@@ -6,6 +6,17 @@ export interface ClaudeConfig {
   qualityModel: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface QueryResponse {
+  content: string;
+  tokenUsage: TokenUsage;
+}
+
 export class ClaudeClient {
   private client: Anthropic;
   readonly cheapModel: string;
@@ -17,10 +28,10 @@ export class ClaudeClient {
     this.qualityModel = config.qualityModel;
   }
 
-  async sendMessage(content: string, model: string): Promise<string> {
+  async sendMessage(content: string, model: string): Promise<QueryResponse> {
     const message = await this.client.messages.create({
       model,
-      max_tokens: 4096, // max for haiku
+      max_tokens: 4096,
       messages: [
         {
           role: "user",
@@ -36,14 +47,21 @@ export class ClaudeClient {
       );
     }
 
-    return contentPart.text;
+    return {
+      content: contentPart.text,
+      tokenUsage: {
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        totalTokens: message.usage.input_tokens + message.usage.output_tokens,
+      },
+    };
   }
 
-  async cheapQuery(content: string): Promise<string> {
+  async cheapQuery(content: string): Promise<QueryResponse> {
     return this.sendMessage(content, this.cheapModel);
   }
 
-  async qualityQuery(content: string): Promise<string> {
+  async qualityQuery(content: string): Promise<QueryResponse> {
     return this.sendMessage(content, this.qualityModel);
   }
 }

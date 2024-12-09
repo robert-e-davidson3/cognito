@@ -7,11 +7,11 @@ import type {
   DocumentRef,
   DocumentSummaryFile,
   DocumentSummaryContent,
+  TokenUsage,
 } from "./types.js";
 
 export interface DocumentStoreConfig {
   summaryDirPath: string;
-  // Path to a file containing newline-separated list of paths to watch
   documentListPath: string;
 }
 
@@ -23,7 +23,6 @@ export class DocumentStore {
     this.summaryDirPath = config.summaryDirPath;
     mkdirSync(this.summaryDirPath, { recursive: true });
 
-    // Read paths from file
     const content = readFileSync(config.documentListPath, "utf8");
     const paths = content.split("\n").filter((p) => p.trim());
     paths.forEach((p) => this.docPaths.add(p));
@@ -50,6 +49,8 @@ export class DocumentStore {
     hashSha256Hex: string,
     content: DocumentSummaryContent,
     model: string,
+    inputTokens: number,
+    outputTokens: number,
   ): Promise<void> {
     const summaryPath = this.getSummaryPath(docPath);
     let summaryFile: DocumentSummaryFile;
@@ -72,6 +73,11 @@ export class DocumentStore {
       extractedAtUnixMs: Date.now(),
       model,
       content,
+      tokenUsage: {
+        inputTokens,
+        outputTokens,
+        totalTokens: inputTokens + outputTokens,
+      },
     });
 
     await mkdir(dirname(summaryPath), { recursive: true });

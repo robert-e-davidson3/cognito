@@ -13,7 +13,7 @@
     "start": "node dist/server.js",
     "dev": "node --loader ts-node/esm src/server.ts",
     "test": "node --loader ts-node/esm \"$@\"",
-    "combine-git-dir": "node --loader ts-node/esm src/script/combine-git-dir.ts"
+    "combine-git-dir": "node --loader ts-node/esm src/scripts/combine-git-dir.ts"
   },
   "author": "robert.e.davidson3",
   "license": "UNLICENSED",

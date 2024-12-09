@@ -1,6 +1,5 @@
 import { extname } from "path";
 import { parse, stringify } from "yaml";
-
 import dedent from "dedent";
 import type { ClaudeClient } from "./claude-client.js";
 import type {
@@ -24,7 +23,7 @@ function parseClaudeResponse<T>(response: string, context: string): T {
 export async function summarizeEmail(
   claude: ClaudeClient,
   content: string,
-): Promise<EmailSummaryContent> {
+): Promise<[EmailSummaryContent, number, number]> {
   const prompt = dedent`
     Analyze this email and provide output in YAML format following exactly this structure.
     Do not add any formatting, markers, quotes, or other content.
@@ -77,14 +76,22 @@ export async function summarizeEmail(
     ${content}`;
 
   const response = await claude.cheapQuery(prompt);
-  return parseClaudeResponse<EmailSummaryContent>(response, "email");
+  const summary = parseClaudeResponse<EmailSummaryContent>(
+    response.content,
+    "email",
+  );
+  return [
+    summary,
+    response.tokenUsage.inputTokens,
+    response.tokenUsage.outputTokens,
+  ];
 }
 
 export async function summarizeCode(
   claude: ClaudeClient,
   content: string,
   language: string,
-): Promise<CodeSummaryContent> {
+): Promise<[CodeSummaryContent, number, number]> {
   const prompt = dedent`
     Analyze this ${language} code and provide output in YAML format following exactly this structure.
     Do not add any formatting, markers, quotes, or other content.
@@ -127,13 +134,21 @@ export async function summarizeCode(
     ${content}`;
 
   const response = await claude.cheapQuery(prompt);
-  return parseClaudeResponse<CodeSummaryContent>(response, "code");
+  const summary = parseClaudeResponse<CodeSummaryContent>(
+    response.content,
+    "code",
+  );
+  return [
+    summary,
+    response.tokenUsage.inputTokens,
+    response.tokenUsage.outputTokens,
+  ];
 }
 
 export async function summarizeText(
   claude: ClaudeClient,
   content: string,
-): Promise<TextSummaryContent> {
+): Promise<[TextSummaryContent, number, number]> {
   const prompt = dedent`
     Analyze this text and provide output in YAML format following exactly this structure.
     Do not add any formatting, markers, quotes, or other content.
@@ -150,7 +165,6 @@ export async function summarizeText(
       # Do NOT include routine observations
       # Include all matching facts, no maximum
       # Exclude if nothing interesting found
-
     key_points:
       # Include only:
       # - Core arguments or claims
@@ -174,15 +188,22 @@ export async function summarizeText(
     ${content}`;
 
   const response = await claude.cheapQuery(prompt);
-  return parseClaudeResponse<TextSummaryContent>(response, "text");
+  const summary = parseClaudeResponse<TextSummaryContent>(
+    response.content,
+    "text",
+  );
+  return [
+    summary,
+    response.tokenUsage.inputTokens,
+    response.tokenUsage.outputTokens,
+  ];
 }
 
-// Helper to choose appropriate summarizer
 export async function summarizeContent(
   claude: ClaudeClient,
   filePath: string,
   content: string,
-): Promise<DocumentSummaryContent> {
+): Promise<[DocumentSummaryContent, number, number]> {
   const ext = extname(filePath).toLowerCase();
 
   if (ext === ".eml" || ext === ".msg") {

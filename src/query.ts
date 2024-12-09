@@ -9,6 +9,7 @@ import type {
   EmailSummaryContent,
   CodeSummaryContent,
   TextSummaryContent,
+  TokenUsage,
 } from "./types.js";
 
 function formatEmailSummary(summary: EmailSummaryContent): string {
@@ -142,7 +143,7 @@ export async function findRelevantDocs(
   docStore: DocumentStore,
   question: string,
   maxTotalChars: number,
-  useSummaryThreshold: number = 1000, // If document is larger than this, try using summary
+  useSummaryThreshold: number = 1000,
 ): Promise<RelevantDocument[]> {
   const docs = docStore.listDocuments();
   const relevantDocs: RelevantDocument[] = [];
@@ -152,7 +153,6 @@ export async function findRelevantDocs(
     const doc = await loadDocument(docStore, path);
     if (!doc) continue;
 
-    // If document is small enough, just use it directly
     if (doc.contentChars <= useSummaryThreshold) {
       if (totalChars + doc.contentChars <= maxTotalChars) {
         relevantDocs.push(doc);
@@ -161,7 +161,6 @@ export async function findRelevantDocs(
       continue;
     }
 
-    // Document is large, try using summary
     const summary = await docStore.getLatestSummary(path);
     if (!summary) continue;
 
@@ -216,6 +215,7 @@ export async function recordQuery(
   docs: RelevantDocument[],
   response: string,
   model: string,
+  tokenUsage: TokenUsage,
 ): Promise<void> {
   const queryContext: QueryContext = {
     question,
@@ -226,6 +226,7 @@ export async function recordQuery(
     timestampUnixMs: Date.now(),
     response,
     model,
+    tokenUsage,
   };
 
   await queryStore.addQuery(queryContext);
@@ -251,8 +252,9 @@ export async function executeQuery(
     queryStore,
     question,
     relevantDocs,
-    response,
+    response.content,
     claude.qualityModel,
+    response.tokenUsage,
   );
-  return response;
+  return response.content;
 }
