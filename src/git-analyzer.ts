@@ -108,6 +108,23 @@ The response must be pure YAML with no prefixes or suffixes.
 No other fields or format variations are acceptable. 
 Do not include any markdown formatting or explanation.
 
+When evaluating, impact is how much progress was made towards the goal.
+A commit that does nothing or actually harms progress towards the goal has 0 impact.
+A commit that fixes a typo or package version or other small change, has 1-2 impact.
+However, a small change that fixed a critical bug is still high impact (8+).
+Large changes adding many features are high impact as well.
+
+When evaluating, alignment is how much the change sticks to accomplishing the goal.
+Most changes are likely to be highly aligned (9-10) but there are exceptions.
+For instance, over-engineering is poorly aligned: complexity should be as low as
+one can get away with and no lower.
+Trying out a new framework is poorly aligned unless the new framework is a large
+improvement.
+
+As a reminder, the "observations:" field is ABSOLUTELY NECESSARY.
+You CANNOT skip it and immediately go into listing observations because the
+"alignment_score" field cannot be a list!
+
 Structure:
 
 impact_score: [number 0-10]
