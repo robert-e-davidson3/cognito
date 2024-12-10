@@ -1,18 +1,7 @@
 // src/git-analyzer.ts
 import { execSync } from "child_process";
 import { parse } from "yaml";
-import { ClaudeClient } from "./claude-client.js";
-
-function parseYamlResponse(yamlString: string): any {
-  try {
-    // Remove markdown code block formatting if present
-    const cleaned = yamlString.replace(/^```ya?ml\n/, "").replace(/\n```$/, "");
-    return parse(cleaned);
-  } catch (err) {
-    console.error("Failed to parse YAML:", yamlString);
-    throw err;
-  }
-}
+import type { LLMClient } from "./llm-client.js";
 
 interface CommitInfo {
   hash: string;
@@ -72,8 +61,19 @@ async function getGitLog(
   return commits;
 }
 
+function parseYamlResponse(yamlString: string): any {
+  try {
+    // Remove markdown code block formatting if present
+    const cleaned = yamlString.replace(/^```ya?ml\n/, "").replace(/\n```$/, "");
+    return parse(cleaned);
+  } catch (err) {
+    console.error("Failed to parse YAML:", yamlString);
+    throw err;
+  }
+}
+
 async function evaluateCommit(
-  claude: ClaudeClient,
+  llm: LLMClient,
   commit: CommitInfo,
   projectGoal: string,
 ): Promise<DeveloperImpact> {
@@ -101,7 +101,7 @@ No other fields or format variations are acceptable.
 Do not include any markdown formatting or explanation.
 `;
 
-  const response = await claude.cheapQuery(prompt);
+  const response = await llm.cheapQuery(prompt);
   console.log("\nRaw YAML response:", response.content);
   const evaluation = parseYamlResponse(response.content);
   console.log("Parsed evaluation:", evaluation);
@@ -115,7 +115,7 @@ Do not include any markdown formatting or explanation.
 }
 
 async function aggregateImpact(
-  claude: ClaudeClient,
+  llm: LLMClient,
   impacts: DeveloperImpact[],
   projectGoal: string,
   teamContext?: string,
@@ -157,7 +157,7 @@ Please provide a thorough analysis of each developer's contributions, focusing o
 4. Recommendations for management
 `;
 
-  const response = await claude.qualityQuery(summaryPrompt);
+  const response = await llm.qualityQuery(summaryPrompt);
   return response.content;
 }
 
@@ -168,7 +168,7 @@ function average(numbers: number[]): number {
 export async function analyzeProductivity(
   repoPath: string,
   projectGoal: string,
-  claude: ClaudeClient,
+  llm: LLMClient,
   options?: {
     since?: string;
     until?: string;
@@ -188,7 +188,7 @@ export async function analyzeProductivity(
       `\nAnalyzing commit ${commit.hash.slice(0, 7)} by ${commit.author}...`,
     );
     console.log(`Message: ${commit.message}`);
-    const impact = await evaluateCommit(claude, commit, projectGoal);
+    const impact = await evaluateCommit(llm, commit, projectGoal);
     console.log(
       `Impact score: ${impact.impactScore}, Alignment: ${impact.alignmentScore}`,
     );
@@ -196,5 +196,5 @@ export async function analyzeProductivity(
   }
 
   console.log("\nAggregating impacts...");
-  return aggregateImpact(claude, impacts, projectGoal, options?.teamContext);
+  return aggregateImpact(llm, impacts, projectGoal, options?.teamContext);
 }
