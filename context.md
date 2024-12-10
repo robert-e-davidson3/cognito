@@ -1,5 +1,4 @@
 # Development Context for Cognito
-
 ## Vision
 Create an intelligent document analysis system that understands relationships between documents and can efficiently analyze them using a combination of LLM and traditional approaches.
 
@@ -120,6 +119,21 @@ Create an intelligent document analysis system that understands relationships be
   * Manual relationship management
   * Cost/usage tracking display
 
+### Toolset: Git Evaluation
+* Use LLM to evaluate contributions of ICs.
+  * Focus on programmers.
+  * Use git commits. Ideally also use PR comments, docs, and communications.
+* Analyze each unit then collect those together to analyze everything together.
+  * Measure impact of each individual.
+* Impact is measured against a project or organizational goal.
+
+#### Current
+* Evaluates each commit in a given git repo, over a given time period.
+* Evaluations are bad:
+  * A commit that did literally nothing was rates as impact=2 and alignment=4
+  * Most impacts and alignments are 6-8
+  * It is unclear what impact means vs alignment. Really just want one score.
+
 ### Technical Improvements
 
 #### Testing
@@ -161,14 +175,14 @@ Create an intelligent document analysis system that understands relationships be
 
 ### Alternative LLM Integration
 * Local model support
-  * Llama integration for cheaper operations
+  * Llama integration for cheaper operations UPDATE: works well
   * Evaluate other open models
   * Consider hybrid approach (local+cloud)
 * Model selection criteria
   * Cost vs accuracy tradeoffs
   * Task-specific selection
   * Fallback chains
-
+  
 ## Implementation Notes
 
 ### Current Status

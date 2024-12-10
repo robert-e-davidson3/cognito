@@ -1,14 +1,20 @@
 // src/test/git-analyzer-test.ts
 import { config } from "dotenv";
+import { join } from "path";
+import { mkdir } from "fs/promises";
 import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
-import { analyzeProductivity } from "../git-analyzer.js";
+import {
+  generateCommitEvaluations,
+  aggregateEvaluations,
+} from "../git-analyzer.js";
 
 // Load environment variables
 config();
 
 const AUGUR_PATH = "/home/robert/projects/deprecated/augur/augur";
+const EVAL_DIR = join(process.cwd(), "temp", "evaluations");
 
-async function testProductivityAnalysis(useLLM: "claude" | "ollama") {
+async function analyzeCommits(useLLM: "claude" | "ollama") {
   let llm: LLMClient;
 
   if (useLLM === "claude") {
@@ -45,28 +51,42 @@ async function testProductivityAnalysis(useLLM: "claude" | "ollama") {
   `;
 
   try {
-    console.log(`\nAnalyzing commits using ${useLLM.toUpperCase()}...`);
-    const analysis = await analyzeProductivity(AUGUR_PATH, projectGoal, llm, {
+    console.log(
+      `\nGenerating commit evaluations using ${useLLM.toUpperCase()}...`,
+    );
+
+    // Create the evaluation directory
+    await mkdir(EVAL_DIR, { recursive: true });
+
+    // Generate evaluations for each commit
+    await generateCommitEvaluations(AUGUR_PATH, projectGoal, llm, EVAL_DIR, {
       since: "2019-01-01",
-      until: "2019-04-01",
-      teamContext,
+      until: "2019-01-03",
     });
 
-    console.log("\nAnalysis Results:");
+    console.log("\nGenerating overall analysis...");
+    const analysis = await aggregateEvaluations(
+      EVAL_DIR,
+      projectGoal,
+      llm,
+      teamContext,
+    );
+
+    console.log("\nFinal Analysis:");
     console.log(analysis);
   } catch (error) {
     console.error("Error during analysis:", error);
   }
 }
 
-// Run tests with both LLMs
-console.log("Starting productivity analysis tests...");
+// Run test
+console.log("Starting commit analysis...");
 
 // Default to Ollama if no preference specified
 const preferredLLM = process.argv[2] as "claude" | "ollama" | undefined;
 
 if (preferredLLM) {
-  testProductivityAnalysis(preferredLLM).catch(console.error);
+  analyzeCommits(preferredLLM).catch(console.error);
 } else {
-  testProductivityAnalysis("ollama").catch(console.error);
+  analyzeCommits("ollama").catch(console.error);
 }
