@@ -1,4 +1,3 @@
-// src/test/git-analyzer-test.ts
 import { config } from "dotenv";
 import { join } from "path";
 import { mkdir } from "fs/promises";
@@ -30,6 +29,7 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     });
   } else {
     llm = new OllamaClient("llama3.2", "llama3.2");
+    // llm = new OllamaClient("codellama", "codellama");
   }
 
   const projectGoal = `

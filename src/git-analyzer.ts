@@ -19,7 +19,6 @@ interface DeveloperImpact {
   date: string;
   impactScore: number;
   alignmentScore: number;
-  comments: string[];
 }
 
 async function getGitLog(
@@ -74,8 +73,13 @@ async function getGitLog(
 
 function parseYamlResponse(yamlString: string): any {
   try {
-    const cleaned = yamlString.replace(/^```ya?ml\n/, "").replace(/\n```$/, "");
-    return parse(cleaned);
+    return parse(
+      yamlString
+        .trim()
+        .replace(/^```ya?ml\n/, "")
+        .replace(/\n```$/, "")
+        .replace(/^```\n/, ""),
+    );
   } catch (err) {
     console.error("Failed to parse YAML:", yamlString);
     throw err;
@@ -88,65 +92,72 @@ async function evaluateCommit(
   projectGoal: string,
 ): Promise<DeveloperImpact> {
   const prompt = `
-Analyze this git commit in the context of the following project goal:
-${projectGoal}
+Based on this commit, evaluate it against the project goal on two dimensions: impact and alignment.
+The purpose of this evaluation is to avoid dumb metrics like "lines changed".
 
-Commit Details:
-Author: ${commit.author}
-Date: ${commit.date}
-Message: ${commit.message}
+----------------------------------------
 
-Changes Overview:
-${commit.diff}
-
-Detailed Changes:
+Commit:
 ${commit.fullDiff}
 
-Based on this commit, provide a concise evaluation in YAML format with exactly this structure.
-Do not add any formatting, markers, quotes, or other content.
-The response must be pure YAML with no prefixes or suffixes.
-No other fields or format variations are acceptable. 
+----------------------------------------
+
+Project Goal:
+${projectGoal}
+
+----------------------------------------
+
+When evaluating impact, consider how much progress was made towards the goal.
+Large feature additions are high impact (9-10).
+Fixed typos are low impact (1).
+Updating packages and such is low impact (1-2).
+Fixing bugs depends on the severity of the bug but usually isn't above a 7.
+Use your best judgment.
+
+When evaluating alignment, consider how much the change deviates from the goal.
+Most changes are likely to be highly aligned (9-10).
+Examples of misalignment are over-engineering and playing with new tools.
+Use your best judgment.
+
+EXTREMELY IMPORTANT:
+Your response must be YAML formatted with two fields: impact_score and alignment_score.
+Do not add any other fields or content.
 Do not include any markdown formatting or explanation.
+Absolutely nothing else should be in the response.
+Do NOT provide explanation. Do NOT add markdown.
 
-When evaluating, impact is how much progress was made towards the goal.
-A commit that does nothing or actually harms progress towards the goal has 0 impact.
-A commit that fixes a typo or package version or other small change, has 1-2 impact.
-However, a small change that fixed a critical bug is still high impact (8+).
-Large changes adding many features are high impact as well.
-
-When evaluating, alignment is how much the change sticks to accomplishing the goal.
-Most changes are likely to be highly aligned (9-10) but there are exceptions.
-For instance, over-engineering is poorly aligned: complexity should be as low as
-one can get away with and no lower.
-Trying out a new framework is poorly aligned unless the new framework is a large
-improvement.
-
-As a reminder, the "observations:" field is ABSOLUTELY NECESSARY.
-You CANNOT skip it and immediately go into listing observations because the
-"alignment_score" field cannot be a list!
-
-Structure:
+YAML Structure:
 
 impact_score: [number 0-10]
 alignment_score: [number 0-10]
-observations:
-  - [key observation 1]
-  - [key observation 2]
-
 `;
 
   const response = await llm.cheapQuery(prompt);
-  console.log("\nRaw YAML response:", response.content);
+  console.log("\nRaw YAML response:\n", response.content);
   const evaluation = parseYamlResponse(response.content);
   console.log("Parsed evaluation:", evaluation);
+
+  let impact_score: number = NaN;
+  let alignment_score: number = NaN;
+  if (Array.isArray(evaluation)) {
+    for (const e of evaluation) {
+      if (e.impact_score) impact_score = e.impact_score;
+      if (e.alignment_score) alignment_score = e.alignment_score;
+    }
+  } else {
+    impact_score = evaluation.impact_score;
+    alignment_score = evaluation.alignment_score;
+  }
+  if (isNaN(impact_score) || isNaN(alignment_score)) {
+    throw new Error("Invalid evaluation response");
+  }
 
   return {
     hash: commit.hash,
     author: commit.author,
     date: commit.date,
-    impactScore: evaluation.impact_score,
-    alignmentScore: evaluation.alignment_score,
-    comments: evaluation.observations || [],
+    impactScore: impact_score,
+    alignmentScore: alignment_score,
   };
 }
 
@@ -236,11 +247,6 @@ ${dev}:
 - Average Impact Score: ${average(impacts.map((i) => i.impactScore))}
 - Average Goal Alignment: ${average(impacts.map((i) => i.alignmentScore))}
 - Time Period: ${impacts[0].date} to ${impacts[impacts.length - 1].date}
-- Key Observations:
-${impacts
-  .flatMap((i) => i.comments)
-  .map((c) => `  - ${c}`)
-  .join("\n")}
 `,
   )
   .join("\n")}

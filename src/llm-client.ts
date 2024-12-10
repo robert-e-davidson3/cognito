@@ -1,6 +1,6 @@
-// src/llm-client.ts
 import Anthropic from "@anthropic-ai/sdk";
 import fetch from "node-fetch";
+import { LlamaTokenizer } from "@xenova/transformers";
 
 export interface TokenUsage {
   inputTokens: number;
@@ -93,7 +93,10 @@ export class OllamaClient implements LLMClient {
   ) {}
 
   private async query(content: string, model: string): Promise<QueryResponse> {
-    console.log("Querying Ollama:", { model, content });
+    const token_count = content.length; // TODO actually count tokens
+    // const tokenizer = await LlamaTokenizer.from_pretrained("llama");
+    // const token_count = tokenizer.encode(content).length;
+    console.log("Querying Ollama:", { model, content, token_count });
     const response = await fetch("http://localhost:11434/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -101,6 +104,11 @@ export class OllamaClient implements LLMClient {
         model,
         prompt: content,
         stream: false,
+        // raw: true,
+        options: {
+          // num_ctx: 1024 * 8,
+          num_ctx: token_count,
+        },
       }),
     });
 
