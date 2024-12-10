@@ -33,6 +33,9 @@ async function getGitLog(
     .filter(Boolean)
     .join(" ");
 
+  // Add pathspec to exclude package-lock.json
+  const pathSpec = '-- . ":!package-lock.json" ":!yarn.lock"';
+
   // First get commit hashes only
   const hashCommand = `git -C ${repoPath} log --pretty=format:"%H" ${timeArgs}`;
   const hashes = execSync(hashCommand, { maxBuffer: 1024 * 1024 * 10 })
@@ -42,12 +45,12 @@ async function getGitLog(
   // Then process each commit individually
   const commits: CommitInfo[] = [];
   for (const hash of hashes) {
-    // Get commit details
+    // Get commit details (no need for pathspec here as we just want metadata)
     const detailsCommand = `git -C ${repoPath} log -1 --pretty=format:"%H|%an|%ad|%B" ${hash}`;
-    // Get full diff with all changes
-    const diffCommand = `git -C ${repoPath} show ${hash}`;
-    // Get stats summary
-    const statsCommand = `git -C ${repoPath} show ${hash} --stat`;
+    // Get full diff with filtered changes
+    const diffCommand = `git -C ${repoPath} show ${hash} ${pathSpec}`;
+    // Get stats summary with filtered changes
+    const statsCommand = `git -C ${repoPath} show ${hash} --stat ${pathSpec}`;
 
     try {
       const details = execSync(detailsCommand, {
@@ -128,8 +131,8 @@ Do NOT provide explanation. Do NOT add markdown.
 
 YAML Structure:
 
-impact_score: [number 0-10]
-alignment_score: [number 0-10]
+impact_score: [number 1-10]
+alignment_score: [number 1-10]
 `;
 
   const response = await llm.cheapQuery(prompt);
