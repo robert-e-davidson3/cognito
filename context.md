@@ -126,13 +126,18 @@ Create an intelligent document analysis system that understands relationships be
 * Analyze each unit then collect those together to analyze everything together.
   * Measure impact of each individual.
 * Impact is measured against a project or organizational goal.
+* Future needs:
+  * New document type for git commits, so summaries of commits can be used sensibly
+    * Hooked-up to overall eval so user can dig into reasoning behind evaluations
+    * Need ability to override evaluations - maybe offer custom prompt for a commit?
+    * When a commit has an extreme evaluation, optionally re-do it on a better LLM.
+  * Ensure co-authorship of commits is recorded and used
 
 #### Current
 * Evaluates each commit in a given git repo, over a given time period.
-* Evaluations are bad:
-  * A commit that did literally nothing was rates as impact=2 and alignment=4
-  * Most impacts and alignments are 6-8
-  * It is unclear what impact means vs alignment. Really just want one score.
+* Then combines the evaluations for overall judgment.
+* TODO: step to combine identities (ex: "robert" and "Robert E. Davidson III")
+  * Current prompt occasionally does this, but it's sporadic
 
 ### Technical Improvements
 

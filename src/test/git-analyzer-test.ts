@@ -10,7 +10,7 @@ import {
 // Load environment variables
 config();
 
-const AUGUR_PATH = "/home/robert/projects/deprecated/augur/augur";
+const AUGUR_PATH = "/home/robert/projects/deprecated/augur/turbo";
 const EVAL_DIR = join(process.cwd(), "temp", "evaluations");
 
 async function analyzeCommits(useLLM: "claude" | "ollama") {
@@ -60,8 +60,8 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
 
     // Generate evaluations for each commit
     await generateCommitEvaluations(AUGUR_PATH, projectGoal, llm, EVAL_DIR, {
-      since: "2019-01-01",
-      until: "2019-01-03",
+      since: "2021-03-01",
+      until: "2021-04-01",
     });
 
     console.log("\nGenerating overall analysis...");

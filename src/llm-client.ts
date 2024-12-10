@@ -1,6 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
 import fetch from "node-fetch";
-import { LlamaTokenizer } from "@xenova/transformers";
 
 export interface TokenUsage {
   inputTokens: number;

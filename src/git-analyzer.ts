@@ -203,12 +203,20 @@ export async function generateCommitEvaluations(
     );
     console.log(`Message: ${commit.message.split("\n")[0]}`);
 
-    const impact = await evaluateCommit(llm, commit, projectGoal);
-    console.log(
-      `Impact score: ${impact.impactScore}, Alignment: ${impact.alignmentScore}`,
-    );
+    try {
+      const impact = await evaluateCommit(llm, commit, projectGoal);
+      console.log(
+        `Impact score: ${impact.impactScore}, Alignment: ${impact.alignmentScore}`,
+      );
 
-    await writeFile(evalPath, JSON.stringify(impact, null, 2));
+      await writeFile(evalPath, JSON.stringify(impact, null, 2));
+    } catch (err: any) {
+      if (err?.error?.error?.message?.includes("prompt is too long")) {
+        console.error("Skipping commit due to long prompt", err);
+      } else {
+        throw err;
+      }
+    }
   }
 }
 
@@ -229,10 +237,12 @@ export async function aggregateEvaluations(
   }
 
   const impactsByDev = new Map<string, DeveloperImpact[]>();
+  let totalImpact: number = 0;
   impacts.forEach((impact) => {
     const devImpacts = impactsByDev.get(impact.author) || [];
     devImpacts.push(impact);
     impactsByDev.set(impact.author, devImpacts);
+    totalImpact += impact.impactScore;
   });
 
   const summaryPrompt = `
@@ -241,18 +251,23 @@ ${projectGoal}
 
 ${teamContext ? `Team Context:\n${teamContext}\n` : ""}
 
+Total impact: ${totalImpact}
+
 Developer Impacts:
 ${Array.from(impactsByDev.entries())
   .map(
     ([dev, impacts]) => `
 ${dev}:
 - Total Commits: ${impacts.length}
-- Average Impact Score: ${average(impacts.map((i) => i.impactScore))}
+- Total Impact Score: ${sum(impacts.map((i) => i.impactScore))}
 - Average Goal Alignment: ${average(impacts.map((i) => i.alignmentScore))}
 - Time Period: ${impacts[0].date} to ${impacts[impacts.length - 1].date}
 `,
   )
   .join("\n")}
+
+If two people seem to be the same person, combine them into one entry.
+Assume that when only a first name is known, it is the same person as the full name.
 
 Please provide a thorough analysis of each developer's contributions, focusing on:
 1. Overall effectiveness and impact
@@ -267,4 +282,8 @@ Please provide a thorough analysis of each developer's contributions, focusing o
 
 function average(numbers: number[]): number {
   return numbers.reduce((a, b) => a + b, 0) / numbers.length;
+}
+
+function sum(numbers: number[]): number {
+  return numbers.reduce((a, b) => a + b, 0);
 }
