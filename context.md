@@ -8,24 +8,52 @@ Create an intelligent document analysis system that understands relationships be
 ### Smart Document Context Selection
 * Primary context specification
   * Allow specifying primary document(s) for each query
-  * Weight relevance of other documents based on relationship to primary ones
-  * Consider semantic relevance to the query itself
+  * Weight relevance based on relationships first, similarity second
+  * Consider query-specific relationship importance
+
+* Document-Focused Mode
+  * Queries interpreted as document modifications
+  * Context stays focused on single document evolution
+  * Previous queries discarded to maintain small context
+  * Ideal for iterative document development:
+    - TODO lists / task management
+    - Document drafting and revision
+    - Specification development
+    - Project planning
+  * Benefits:
+    - Reduced token usage
+    - More focused/coherent output
+    - Clear document history
+    - Better handling of long-running tasks
 
 ### Document Relationship Mapping
-* Automatic relationship detection
-  * Entity extraction (names, dates, organizations)
-  * Directory/path-based grouping
-  * Semantic similarity via embeddings (could be cheaper than full LLM analysis)
-  * Content type relationships (e.g., code that implements spec in doc)
-* Manual relationship definition
-  * User-defined relationships with optional context
-  * Relationship strength/confidence scoring
-  * Support for different types of relationships (implements, references, depends on, etc.)
-* Hybrid approach
-  * Use cheap methods first (path-based, entity matching)
-  * Fall back to more expensive methods when needed
-  * Allow manual override/correction of automatic relationships
-  * Periodically analyze groups of summaries to detect patterns
+* Key Competitive Advantage
+  * Most systems only use semantic similarity (embeddings)
+  * Our approach: combine similarity with explicit relationships
+  * Better context selection through relationship understanding
+  * More nuanced document connections than pure similarity
+
+* Relationship Types
+  * Implementation relationships (code implements spec)
+  * Reference relationships (doc cites/refers to another)
+  * Dependency relationships (changes impact related docs)
+  * Version relationships (drafts, revisions, updates)
+  * Component relationships (part-of, contains, extends)
+  * Process relationships (precedes, follows, blocks)
+  
+* Detection Strategy
+  * Start with explicit relationships (cheaper/more reliable)
+    - Directory structure
+    - File naming patterns
+    - Reference patterns (imports, links, citations)
+  * Add semantic similarity as enhancement
+    - Use embeddings to suggest potential relationships
+    - Validate relationships with explicit checks
+    - Store in vector DB for efficient lookup
+  * Allow manual definition/correction
+    - User-defined relationships with context
+    - Relationship strength scoring
+    - Override automatic detection when needed
 
 ### Embeddings Strategy
 * Purpose and benefits
