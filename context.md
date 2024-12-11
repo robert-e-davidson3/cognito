@@ -139,12 +139,10 @@ Create an intelligent document analysis system that understands relationships be
 * TODO: step to combine identities (ex: "robert" and "Robert E. Davidson III")
   * Current prompt occasionally does this, but it's sporadic
 * TODO: time period is just wrong; need to grab and include that directly
-* TODO: handle overlarge commits better than simply skipping them
+* DONE: handle overlarge commits better than simply skipping them
 * TODO: summaries need to be marked with the repository and project
   * Also that means that the new document type will be associable with these
 * TODO: run against exhortos git repo, for diana and her lead dev
-
-
     
 ### Technical Improvements
 

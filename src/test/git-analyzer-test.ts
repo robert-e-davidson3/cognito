@@ -31,7 +31,6 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     });
   } else {
     llm = new OllamaClient("llama3.2", "llama3.2");
-    // llm = new OllamaClient("codellama", "codellama");
   }
 
   const projectGoal = `
@@ -60,6 +59,11 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     // Create the evaluation directory
     await mkdir(EVAL_DIR, { recursive: true });
 
+    const timeRange = {
+      start: new Date("2021-03-01"),
+      end: new Date("2021-03-28"),
+    };
+
     // Generate evaluations for each commit
     await generateCommitEvaluations(
       AUGUR_PATH,
@@ -67,10 +71,7 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
       llm,
       EVAL_DIR,
       MAX_CHUNK_CHARACTERS,
-      {
-        since: "2021-03-27",
-        until: "2021-04-01",
-      },
+      timeRange,
     );
 
     console.log("\nGenerating overall analysis...");

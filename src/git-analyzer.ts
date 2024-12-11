@@ -5,13 +5,13 @@ import { join } from "path";
 import type { LLMClient } from "./llm-client.js";
 import { withRateLimit } from "./rate-limiter.js";
 
-// Number of characters to allow in each chunk when splitting diffs
 type MaxChunkCharacters = number;
 
 interface CommitInfo {
   hash: string;
   author: string;
   date: string;
+  timestamp: number; // Unix timestamp in milliseconds
   message: string;
   diff: string;
   fullDiff: string;
@@ -25,12 +25,18 @@ interface DeveloperImpact {
   hash: string;
   author: string;
   date: string;
+  timestamp: number; // Unix timestamp in milliseconds
   impactScore: number;
   alignmentScore: number;
   fromChunks?: {
     count: number;
     scores: Array<{ impact: number; alignment: number }>;
   };
+}
+
+interface TimeRange {
+  start: Date;
+  end: Date;
 }
 
 // Function to split diff into chunks of roughly equal size
@@ -61,17 +67,26 @@ function splitDiffIntoChunks(
   return chunks;
 }
 
+function formatGitDateRange(range: TimeRange): {
+  since: string;
+  until: string;
+} {
+  return {
+    since: range.start.toISOString(),
+    until: range.end.toISOString(),
+  };
+}
+
 async function getGitLog(
   repoPath: string,
-  options: { since?: string; until?: string },
+  timeRange?: TimeRange,
 ): Promise<CommitInfo[]> {
-  const { since, until } = options;
-  const timeArgs = [
-    since ? `--since="${since}"` : "",
-    until ? `--until="${until}"` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const timeArgs = timeRange
+    ? [
+        `--since="${formatGitDateRange(timeRange).since}"`,
+        `--until="${formatGitDateRange(timeRange).until}"`,
+      ].join(" ")
+    : "";
 
   const pathSpec = '-- . ":!package-lock.json" ":!yarn.lock"';
   const hashCommand = `git -C ${repoPath} log --pretty=format:"%H" ${timeArgs}`;
@@ -89,7 +104,7 @@ async function getGitLog(
       const details = execSync(detailsCommand, {
         maxBuffer: 1024 * 1024 * 10,
       }).toString();
-      const [commitHash, author, date, message] = details.split("|");
+      const [commitHash, author, dateStr, message] = details.split("|");
       const fullDiff = execSync(diffCommand, {
         maxBuffer: 1024 * 1024 * 10,
       }).toString();
@@ -97,7 +112,18 @@ async function getGitLog(
         maxBuffer: 1024 * 1024 * 10,
       }).toString();
 
-      commits.push({ hash: commitHash, author, date, message, diff, fullDiff });
+      // Convert git date to timestamp
+      const timestamp = new Date(dateStr).getTime();
+
+      commits.push({
+        hash: commitHash,
+        author,
+        date: dateStr,
+        timestamp,
+        message,
+        diff,
+        fullDiff,
+      });
     } catch (err) {
       console.error(`Error processing commit ${hash}:`, err);
     }
@@ -191,22 +217,14 @@ alignment_score: [number 1-10]
     throw new Error("Invalid evaluation response");
   }
 
-  const result: DeveloperImpact = {
+  return {
     hash: commit.hash,
     author: commit.author,
     date: commit.date,
+    timestamp: commit.timestamp,
     impactScore: impact_score,
     alignmentScore: alignment_score,
   };
-
-  if (commit.chunk) {
-    result.fromChunks = {
-      count: commit.chunk.total,
-      scores: [{ impact: impact_score, alignment: alignment_score }],
-    };
-  }
-
-  return result;
 }
 
 async function evaluateChunkedCommit(
@@ -254,6 +272,7 @@ async function evaluateChunkedCommit(
     hash: commit.hash,
     author: commit.author,
     date: commit.date,
+    timestamp: commit.timestamp,
     impactScore: weightedImpact,
     alignmentScore: weightedAlignment,
     fromChunks: {
@@ -269,16 +288,10 @@ export async function generateCommitEvaluations(
   llm: LLMClient,
   evalDir: string,
   maxChunkCharacters: MaxChunkCharacters,
-  options?: {
-    since?: string;
-    until?: string;
-  },
+  timeRange?: TimeRange,
 ): Promise<void> {
   console.log("Getting git log...");
-  const commits = await getGitLog(repoPath, {
-    since: options?.since,
-    until: options?.until,
-  });
+  const commits = await getGitLog(repoPath, timeRange);
   console.log(`Found ${commits.length} commits to analyze`);
 
   await mkdir(evalDir, { recursive: true });
@@ -322,6 +335,69 @@ export async function generateCommitEvaluations(
   }
 }
 
+function formatTimeRange(impacts: DeveloperImpact[]): string {
+  // Filter out invalid timestamps
+  const validTimestamps = impacts
+    .map((i) => i.timestamp)
+    .filter((t) => !isNaN(t) && isFinite(t));
+
+  if (validTimestamps.length === 0) {
+    return "Date range unavailable";
+  }
+
+  const startDate = new Date(Math.min(...validTimestamps));
+  const endDate = new Date(Math.max(...validTimestamps));
+
+  // Validate dates before converting to ISO
+  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+    return "Date range unavailable";
+  }
+
+  return `${startDate.toISOString().split("T")[0]} to ${endDate.toISOString().split("T")[0]}`;
+}
+
+interface DeveloperAnalysis {
+  author: string;
+  totalCommits: number;
+  totalImpact: number;
+  averageAlignment: number;
+  timeRange: string;
+  hasChunkedCommits: boolean;
+}
+
+function analyzeContributions(
+  impacts: DeveloperImpact[],
+): Map<string, DeveloperAnalysis> {
+  const analysisByDev = new Map<string, DeveloperAnalysis>();
+
+  impacts.forEach((impact) => {
+    const existing = analysisByDev.get(impact.author) || {
+      author: impact.author,
+      totalCommits: 0,
+      totalImpact: 0,
+      averageAlignment: 0,
+      timeRange: "",
+      hasChunkedCommits: false,
+    };
+
+    existing.totalCommits++;
+    existing.totalImpact += impact.impactScore;
+    existing.averageAlignment =
+      (existing.averageAlignment * (existing.totalCommits - 1) +
+        impact.alignmentScore) /
+      existing.totalCommits;
+    existing.hasChunkedCommits =
+      existing.hasChunkedCommits || !!impact.fromChunks;
+
+    const devImpacts = impacts.filter((i) => i.author === impact.author);
+    existing.timeRange = formatTimeRange(devImpacts);
+
+    analysisByDev.set(impact.author, existing);
+  });
+
+  return analysisByDev;
+}
+
 export async function aggregateEvaluations(
   evalDir: string,
   projectGoal: string,
@@ -337,14 +413,11 @@ export async function aggregateEvaluations(
     impacts.push(JSON.parse(content));
   }
 
-  const impactsByDev = new Map<string, DeveloperImpact[]>();
-  let totalImpact: number = 0;
-  impacts.forEach((impact) => {
-    const devImpacts = impactsByDev.get(impact.author) || [];
-    devImpacts.push(impact);
-    impactsByDev.set(impact.author, devImpacts);
-    totalImpact += impact.impactScore;
-  });
+  const analysisByDev = analyzeContributions(impacts);
+  const totalProjectImpact = Array.from(analysisByDev.values()).reduce(
+    (sum, dev) => sum + dev.totalImpact,
+    0,
+  );
 
   const summaryPrompt = `
 Analyze the following developer contributions in the context of this project goal:
@@ -352,18 +425,18 @@ ${projectGoal}
 
 ${teamContext ? `Team Context:\n${teamContext}\n` : ""}
 
-Total impact: ${totalImpact.toFixed(2)}
+Total Project Impact: ${totalProjectImpact.toFixed(2)}
 
-Developer Impacts:
-${Array.from(impactsByDev.entries())
+Developer Contributions:
+${Array.from(analysisByDev.values())
   .map(
-    ([dev, impacts]) => `
-${dev}:
-- Total Commits: ${impacts.length}
-- Total Impact Score: ${sum(impacts.map((i) => i.impactScore)).toFixed(2)}
-- Average Goal Alignment: ${average(impacts.map((i) => i.alignmentScore)).toFixed(2)}
-- Time Period: ${impacts[0].date} to ${impacts[impacts.length - 1].date}
-${impacts.some((i) => i.fromChunks) ? `- Note: Some commits were evaluated in chunks due to size` : ""}
+    (dev) => `
+${dev.author}:
+- Total Commits: ${dev.totalCommits}
+- Total Impact Score: ${dev.totalImpact.toFixed(2)}
+- Average Goal Alignment: ${dev.averageAlignment.toFixed(2)}
+- Time Period: ${dev.timeRange}
+${dev.hasChunkedCommits ? `- Note: Some commits were evaluated in chunks due to size` : ""}
 `,
   )
   .join("\n")}
@@ -381,12 +454,4 @@ Please provide a thorough analysis of each developer's contributions, focusing o
 
   const response = await withRateLimit(() => llm.qualityQuery(summaryPrompt));
   return response.content;
-}
-
-function average(numbers: number[]): number {
-  return numbers.reduce((a, b) => a + b, 0) / numbers.length;
-}
-
-function sum(numbers: number[]): number {
-  return numbers.reduce((a, b) => a + b, 0);
 }
