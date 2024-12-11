@@ -268,6 +268,7 @@ ${dev}:
 
 If two people seem to be the same person, combine them into one entry.
 Assume that when only a first name is known, it is the same person as the full name.
+ex: John Smith and John are the same person.
 
 Please provide a thorough analysis of each developer's contributions, focusing on:
 1. Overall effectiveness and impact
