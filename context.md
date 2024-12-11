@@ -142,7 +142,10 @@ Create an intelligent document analysis system that understands relationships be
 * TODO: handle overlarge commits better than simply skipping them
 * TODO: summaries need to be marked with the repository and project
   * Also that means that the new document type will be associable with these
+* TODO: run against exhortos git repo, for diana and her lead dev
 
+
+    
 ### Technical Improvements
 
 #### Testing
@@ -231,3 +234,8 @@ Create an intelligent document analysis system that understands relationships be
 * API for external integration
 * Enhanced visualization tools
 * Real-time collaboration features
+
+# Wider World
+## Competition
+
+* https://mem0.ai/ 
