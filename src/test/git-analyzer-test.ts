@@ -12,6 +12,8 @@ config();
 
 const AUGUR_PATH = "/home/robert/projects/deprecated/augur/turbo";
 const EVAL_DIR = join(process.cwd(), "temp", "evaluations");
+const MAX_CHUNK_CHARACTERS = 200000 - 2000; // haiku max minus approx. prompt
+// const MAX_CHUNK_CHARACTERS = 10000 - 2000; // decent ollama max minus approx. prompt
 
 async function analyzeCommits(useLLM: "claude" | "ollama") {
   let llm: LLMClient;
@@ -59,10 +61,17 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     await mkdir(EVAL_DIR, { recursive: true });
 
     // Generate evaluations for each commit
-    await generateCommitEvaluations(AUGUR_PATH, projectGoal, llm, EVAL_DIR, {
-      since: "2021-03-27",
-      until: "2021-04-01",
-    });
+    await generateCommitEvaluations(
+      AUGUR_PATH,
+      projectGoal,
+      llm,
+      EVAL_DIR,
+      MAX_CHUNK_CHARACTERS,
+      {
+        since: "2021-03-27",
+        until: "2021-04-01",
+      },
+    );
 
     console.log("\nGenerating overall analysis...");
     const analysis = await aggregateEvaluations(

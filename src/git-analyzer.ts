@@ -4,6 +4,9 @@ import { writeFile, readFile, mkdir, readdir } from "fs/promises";
 import { join } from "path";
 import type { LLMClient } from "./llm-client.js";
 
+// Number of characters to allow in each chunk when splitting diffs
+type MaxChunkCharacters = number;
+
 interface CommitInfo {
   hash: string;
   author: string;
@@ -29,8 +32,11 @@ interface DeveloperImpact {
   };
 }
 
-// Function to split diff into chunks of roughly equal size
-function splitDiffIntoChunks(diff: string, maxChunkSize: number): string[] {
+// Function to split diff into chunks of roughly equal size, each under maxChunkCharacters
+function splitDiffIntoChunks(
+  diff: string,
+  maxChunkCharacters: MaxChunkCharacters,
+): string[] {
   // Split by file changes (look for diff --git markers)
   const fileChanges = diff.split(/(?=diff --git )/);
 
@@ -40,7 +46,7 @@ function splitDiffIntoChunks(diff: string, maxChunkSize: number): string[] {
   for (const change of fileChanges) {
     // If adding this change would exceed max size, start new chunk
     if (
-      currentChunk.length + change.length > maxChunkSize &&
+      currentChunk.length + change.length > maxChunkCharacters &&
       currentChunk.length > 0
     ) {
       chunks.push(currentChunk);
@@ -216,20 +222,14 @@ alignment_score: [number 1-10]
   return result;
 }
 
-// Function to evaluate a large commit by breaking it into chunks
-async function evaluateLargeCommit(
+// Evaluates a commit that has been determined to be too large for single evaluation
+async function evaluateChunkedCommit(
   llm: LLMClient,
   commit: CommitInfo,
   projectGoal: string,
-  maxChunkSize: number = 12000, // Adjust based on model's context window
+  maxChunkCharacters: MaxChunkCharacters,
 ): Promise<DeveloperImpact> {
-  const chunks = splitDiffIntoChunks(commit.fullDiff, maxChunkSize);
-
-  // If only one chunk, evaluate normally
-  if (chunks.length === 1) {
-    return evaluateCommit(llm, commit, projectGoal);
-  }
-
+  const chunks = splitDiffIntoChunks(commit.fullDiff, maxChunkCharacters);
   console.log(`Breaking large commit into ${chunks.length} chunks...`);
 
   const chunkResults: DeveloperImpact[] = [];
@@ -284,6 +284,7 @@ export async function generateCommitEvaluations(
   projectGoal: string,
   llm: LLMClient,
   evalDir: string,
+  maxChunkCharacters: MaxChunkCharacters,
   options?: {
     since?: string;
     until?: string;
@@ -318,20 +319,24 @@ export async function generateCommitEvaluations(
     );
     console.log(`Message: ${commit.message.split("\n")[0]}`);
 
-    try {
-      const impact = await evaluateLargeCommit(llm, commit, projectGoal);
-      if (impact.fromChunks) {
-        console.log(`Evaluated in ${impact.fromChunks.count} chunks`);
-      }
-      console.log(
-        `Impact score: ${impact.impactScore.toFixed(2)}, Alignment: ${impact.alignmentScore.toFixed(2)}`,
+    let impact: DeveloperImpact;
+    if (commit.fullDiff.length > maxChunkCharacters) {
+      impact = await evaluateChunkedCommit(
+        llm,
+        commit,
+        projectGoal,
+        maxChunkCharacters,
       );
-
-      await writeFile(evalPath, JSON.stringify(impact, null, 2));
-    } catch (err: any) {
-      console.error("Error evaluating commit:", err);
-      throw err; // Now we handle large commits, so any error is unexpected
+      console.log(`Evaluated in ${impact.fromChunks!.count} chunks`);
+    } else {
+      impact = await evaluateCommit(llm, commit, projectGoal);
     }
+
+    console.log(
+      `Impact score: ${impact.impactScore.toFixed(2)}, Alignment: ${impact.alignmentScore.toFixed(2)}`,
+    );
+
+    await writeFile(evalPath, JSON.stringify(impact, null, 2));
   }
 }
 
