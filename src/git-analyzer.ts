@@ -3,6 +3,7 @@ import { parse } from "yaml";
 import { writeFile, readFile, mkdir, readdir } from "fs/promises";
 import { join } from "path";
 import type { LLMClient } from "./llm-client.js";
+import { withRateLimit } from "./rate-limiter.js";
 
 // Number of characters to allow in each chunk when splitting diffs
 type MaxChunkCharacters = number;
@@ -32,19 +33,16 @@ interface DeveloperImpact {
   };
 }
 
-// Function to split diff into chunks of roughly equal size, each under maxChunkCharacters
+// Function to split diff into chunks of roughly equal size
 function splitDiffIntoChunks(
   diff: string,
   maxChunkCharacters: MaxChunkCharacters,
 ): string[] {
-  // Split by file changes (look for diff --git markers)
   const fileChanges = diff.split(/(?=diff --git )/);
-
   const chunks: string[] = [];
   let currentChunk = "";
 
   for (const change of fileChanges) {
-    // If adding this change would exceed max size, start new chunk
     if (
       currentChunk.length + change.length > maxChunkCharacters &&
       currentChunk.length > 0
@@ -56,7 +54,6 @@ function splitDiffIntoChunks(
     }
   }
 
-  // Add final chunk
   if (currentChunk.length > 0) {
     chunks.push(currentChunk);
   }
@@ -76,23 +73,16 @@ async function getGitLog(
     .filter(Boolean)
     .join(" ");
 
-  // Add pathspec to exclude package-lock.json
   const pathSpec = '-- . ":!package-lock.json" ":!yarn.lock"';
-
-  // First get commit hashes only
   const hashCommand = `git -C ${repoPath} log --pretty=format:"%H" ${timeArgs}`;
   const hashes = execSync(hashCommand, { maxBuffer: 1024 * 1024 * 10 })
     .toString()
     .split("\n");
 
-  // Then process each commit individually
   const commits: CommitInfo[] = [];
   for (const hash of hashes) {
-    // Get commit details
     const detailsCommand = `git -C ${repoPath} log -1 --pretty=format:"%H|%an|%ad|%B" ${hash}`;
-    // Get full diff with filtered changes
     const diffCommand = `git -C ${repoPath} show ${hash} ${pathSpec}`;
-    // Get stats summary with filtered changes
     const statsCommand = `git -C ${repoPath} show ${hash} --stat ${pathSpec}`;
 
     try {
@@ -110,7 +100,6 @@ async function getGitLog(
       commits.push({ hash: commitHash, author, date, message, diff, fullDiff });
     } catch (err) {
       console.error(`Error processing commit ${hash}:`, err);
-      // Continue with next commit
     }
   }
 
@@ -137,7 +126,6 @@ async function evaluateCommit(
   commit: CommitInfo,
   projectGoal: string,
 ): Promise<DeveloperImpact> {
-  // If this is a chunked commit, add that context to the prompt
   const chunkContext = commit.chunk
     ? `\nNote: This is chunk ${commit.chunk.index} of ${commit.chunk.total} for this commit.`
     : "";
@@ -183,7 +171,7 @@ impact_score: [number 1-10]
 alignment_score: [number 1-10]
 `;
 
-  const response = await llm.cheapQuery(prompt);
+  const response = await withRateLimit(() => llm.cheapQuery(prompt));
   console.log("\nRaw YAML response:\n", response.content);
   const evaluation = parseYamlResponse(response.content);
   console.log("Parsed evaluation:", evaluation);
@@ -211,7 +199,6 @@ alignment_score: [number 1-10]
     alignmentScore: alignment_score,
   };
 
-  // If this was a chunk, include that information
   if (commit.chunk) {
     result.fromChunks = {
       count: commit.chunk.total,
@@ -222,7 +209,6 @@ alignment_score: [number 1-10]
   return result;
 }
 
-// Evaluates a commit that has been determined to be too large for single evaluation
 async function evaluateChunkedCommit(
   llm: LLMClient,
   commit: CommitInfo,
@@ -247,13 +233,11 @@ async function evaluateChunkedCommit(
     chunkResults.push(result);
   }
 
-  // Aggregate chunk results
   const scores = chunkResults.map((r) => ({
     impact: r.impactScore,
     alignment: r.alignmentScore,
   }));
 
-  // Average the scores, weighted by chunk size
   const totalWeight = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const weightedImpact = chunks.reduce(
     (sum, chunk, i) =>
@@ -297,13 +281,11 @@ export async function generateCommitEvaluations(
   });
   console.log(`Found ${commits.length} commits to analyze`);
 
-  // Ensure evaluation directory exists
   await mkdir(evalDir, { recursive: true });
 
   for (const commit of commits) {
     const evalPath = join(evalDir, `${commit.hash}.json`);
 
-    // Skip if evaluation already exists
     try {
       await readFile(evalPath);
       console.log(
@@ -346,7 +328,6 @@ export async function aggregateEvaluations(
   llm: LLMClient,
   teamContext?: string,
 ): Promise<string> {
-  // Read all evaluation files
   const files = await readdir(evalDir);
   const impacts: DeveloperImpact[] = [];
 
@@ -398,7 +379,7 @@ Please provide a thorough analysis of each developer's contributions, focusing o
 4. Recommendations for management
 `;
 
-  const response = await llm.qualityQuery(summaryPrompt);
+  const response = await withRateLimit(() => llm.qualityQuery(summaryPrompt));
   return response.content;
 }
 

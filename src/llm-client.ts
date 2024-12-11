@@ -1,8 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import fetch from "node-fetch";
 
-import { RateLimitConfig } from "./rate-limiter.js";
-
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -77,14 +75,6 @@ export class ClaudeClient implements LLMClient {
   }
 }
 
-// Example configuration for Anthropic API
-export const ANTHROPIC_RATE_LIMIT_CONFIG: RateLimitConfig = {
-  maxCallsPerWindow: 5, // Adjust based on your tier
-  windowMs: 60 * 1000, // 1 minute
-  retryDelayMs: 2000, // 2 seconds
-  maxRetries: 3,
-};
-
 interface OllamaResponse {
   response: string;
   eval_count: number;
@@ -148,11 +138,3 @@ export class OllamaClient implements LLMClient {
     return this.query(content, this.qualityModel);
   }
 }
-
-// Example configuration for Ollama local API
-export const OLLAMA_RATE_LIMIT_CONFIG: RateLimitConfig = {
-  maxCallsPerWindow: 10, // Adjust based on your setup
-  windowMs: 60 * 1000, // 1 minute
-  retryDelayMs: 1000, // 1 second
-  maxRetries: 3,
-};
