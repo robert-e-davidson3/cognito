@@ -60,7 +60,7 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
 
     // Generate evaluations for each commit
     await generateCommitEvaluations(AUGUR_PATH, projectGoal, llm, EVAL_DIR, {
-      since: "2021-03-01",
+      since: "2021-03-27",
       until: "2021-04-01",
     });
 

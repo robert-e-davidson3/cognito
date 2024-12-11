@@ -10,7 +10,11 @@ interface CommitInfo {
   date: string;
   message: string;
   diff: string;
-  fullDiff: string; // Complete diff with all changes
+  fullDiff: string;
+  chunk?: {
+    index: number;
+    total: number;
+  };
 }
 
 interface DeveloperImpact {
@@ -19,6 +23,39 @@ interface DeveloperImpact {
   date: string;
   impactScore: number;
   alignmentScore: number;
+  fromChunks?: {
+    count: number;
+    scores: Array<{ impact: number; alignment: number }>;
+  };
+}
+
+// Function to split diff into chunks of roughly equal size
+function splitDiffIntoChunks(diff: string, maxChunkSize: number): string[] {
+  // Split by file changes (look for diff --git markers)
+  const fileChanges = diff.split(/(?=diff --git )/);
+
+  const chunks: string[] = [];
+  let currentChunk = "";
+
+  for (const change of fileChanges) {
+    // If adding this change would exceed max size, start new chunk
+    if (
+      currentChunk.length + change.length > maxChunkSize &&
+      currentChunk.length > 0
+    ) {
+      chunks.push(currentChunk);
+      currentChunk = change;
+    } else {
+      currentChunk += change;
+    }
+  }
+
+  // Add final chunk
+  if (currentChunk.length > 0) {
+    chunks.push(currentChunk);
+  }
+
+  return chunks;
 }
 
 async function getGitLog(
@@ -45,7 +82,7 @@ async function getGitLog(
   // Then process each commit individually
   const commits: CommitInfo[] = [];
   for (const hash of hashes) {
-    // Get commit details (no need for pathspec here as we just want metadata)
+    // Get commit details
     const detailsCommand = `git -C ${repoPath} log -1 --pretty=format:"%H|%an|%ad|%B" ${hash}`;
     // Get full diff with filtered changes
     const diffCommand = `git -C ${repoPath} show ${hash} ${pathSpec}`;
@@ -94,9 +131,14 @@ async function evaluateCommit(
   commit: CommitInfo,
   projectGoal: string,
 ): Promise<DeveloperImpact> {
+  // If this is a chunked commit, add that context to the prompt
+  const chunkContext = commit.chunk
+    ? `\nNote: This is chunk ${commit.chunk.index} of ${commit.chunk.total} for this commit.`
+    : "";
+
   const prompt = `
 Based on this commit, evaluate it against the project goal on two dimensions: impact and alignment.
-The purpose of this evaluation is to avoid dumb metrics like "lines changed".
+The purpose of this evaluation is to avoid dumb metrics like "lines changed".${chunkContext}
 
 ----------------------------------------
 
@@ -155,12 +197,85 @@ alignment_score: [number 1-10]
     throw new Error("Invalid evaluation response");
   }
 
-  return {
+  const result: DeveloperImpact = {
     hash: commit.hash,
     author: commit.author,
     date: commit.date,
     impactScore: impact_score,
     alignmentScore: alignment_score,
+  };
+
+  // If this was a chunk, include that information
+  if (commit.chunk) {
+    result.fromChunks = {
+      count: commit.chunk.total,
+      scores: [{ impact: impact_score, alignment: alignment_score }],
+    };
+  }
+
+  return result;
+}
+
+// Function to evaluate a large commit by breaking it into chunks
+async function evaluateLargeCommit(
+  llm: LLMClient,
+  commit: CommitInfo,
+  projectGoal: string,
+  maxChunkSize: number = 12000, // Adjust based on model's context window
+): Promise<DeveloperImpact> {
+  const chunks = splitDiffIntoChunks(commit.fullDiff, maxChunkSize);
+
+  // If only one chunk, evaluate normally
+  if (chunks.length === 1) {
+    return evaluateCommit(llm, commit, projectGoal);
+  }
+
+  console.log(`Breaking large commit into ${chunks.length} chunks...`);
+
+  const chunkResults: DeveloperImpact[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const chunkedCommit: CommitInfo = {
+      ...commit,
+      fullDiff: chunks[i],
+      chunk: {
+        index: i + 1,
+        total: chunks.length,
+      },
+    };
+
+    const result = await evaluateCommit(llm, chunkedCommit, projectGoal);
+    chunkResults.push(result);
+  }
+
+  // Aggregate chunk results
+  const scores = chunkResults.map((r) => ({
+    impact: r.impactScore,
+    alignment: r.alignmentScore,
+  }));
+
+  // Average the scores, weighted by chunk size
+  const totalWeight = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const weightedImpact = chunks.reduce(
+    (sum, chunk, i) =>
+      sum + (chunk.length / totalWeight) * chunkResults[i].impactScore,
+    0,
+  );
+  const weightedAlignment = chunks.reduce(
+    (sum, chunk, i) =>
+      sum + (chunk.length / totalWeight) * chunkResults[i].alignmentScore,
+    0,
+  );
+
+  return {
+    hash: commit.hash,
+    author: commit.author,
+    date: commit.date,
+    impactScore: weightedImpact,
+    alignmentScore: weightedAlignment,
+    fromChunks: {
+      count: chunks.length,
+      scores,
+    },
   };
 }
 
@@ -204,18 +319,18 @@ export async function generateCommitEvaluations(
     console.log(`Message: ${commit.message.split("\n")[0]}`);
 
     try {
-      const impact = await evaluateCommit(llm, commit, projectGoal);
+      const impact = await evaluateLargeCommit(llm, commit, projectGoal);
+      if (impact.fromChunks) {
+        console.log(`Evaluated in ${impact.fromChunks.count} chunks`);
+      }
       console.log(
-        `Impact score: ${impact.impactScore}, Alignment: ${impact.alignmentScore}`,
+        `Impact score: ${impact.impactScore.toFixed(2)}, Alignment: ${impact.alignmentScore.toFixed(2)}`,
       );
 
       await writeFile(evalPath, JSON.stringify(impact, null, 2));
     } catch (err: any) {
-      if (err?.error?.error?.message?.includes("prompt is too long")) {
-        console.error("Skipping commit due to long prompt", err);
-      } else {
-        throw err;
-      }
+      console.error("Error evaluating commit:", err);
+      throw err; // Now we handle large commits, so any error is unexpected
     }
   }
 }
@@ -251,7 +366,7 @@ ${projectGoal}
 
 ${teamContext ? `Team Context:\n${teamContext}\n` : ""}
 
-Total impact: ${totalImpact}
+Total impact: ${totalImpact.toFixed(2)}
 
 Developer Impacts:
 ${Array.from(impactsByDev.entries())
@@ -259,9 +374,10 @@ ${Array.from(impactsByDev.entries())
     ([dev, impacts]) => `
 ${dev}:
 - Total Commits: ${impacts.length}
-- Total Impact Score: ${sum(impacts.map((i) => i.impactScore))}
-- Average Goal Alignment: ${average(impacts.map((i) => i.alignmentScore))}
+- Total Impact Score: ${sum(impacts.map((i) => i.impactScore)).toFixed(2)}
+- Average Goal Alignment: ${average(impacts.map((i) => i.alignmentScore)).toFixed(2)}
 - Time Period: ${impacts[0].date} to ${impacts[impacts.length - 1].date}
+${impacts.some((i) => i.fromChunks) ? `- Note: Some commits were evaluated in chunks due to size` : ""}
 `,
   )
   .join("\n")}
