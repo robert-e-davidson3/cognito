@@ -136,8 +136,7 @@ Create an intelligent document analysis system that understands relationships be
 #### Current
 * Evaluates each commit in a given git repo, over a given time period.
 * Then combines the evaluations for overall judgment.
-* TODO: step to combine identities (ex: "robert" and "Robert E. Davidson III")
-  * Current prompt occasionally does this, but it's sporadic
+* DONE: step to combine identities (ex: "robert" and "Robert E. Davidson III")
 * DONE: time period is just wrong; need to grab and include that directly
 * DONE: handle overlarge commits better than simply skipping them
 * TODO: summaries need to be marked with the repository and project
