@@ -5,7 +5,8 @@ import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
 import {
   generateCommitEvaluations,
   aggregateEvaluations,
-} from "../git-analyzer.js";
+  type TimeRange,
+} from "../git-analyzer/git-analyzer.js";
 
 // Load environment variables
 config();
@@ -59,7 +60,7 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     // Create the evaluation directory
     await mkdir(EVAL_DIR, { recursive: true });
 
-    const timeRange = {
+    const timeRange: TimeRange = {
       start: new Date("2021-03-01"),
       end: new Date("2021-03-28"),
     };
