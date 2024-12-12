@@ -11,8 +11,13 @@ import {
 // Load environment variables
 config();
 
-const AUGUR_PATH = "/home/robert/projects/deprecated/augur/turbo";
+// const REPO_PATH = "/home/robert/projects/deprecated/augur/turbo";
+const REPO_PATH = "/home/robert/projects/diana/llm/exhortos";
 const EVAL_DIR = join(process.cwd(), "temp", "evaluations");
+const START = new Date("2024-01-01");
+const END = new Date("2024-12-31");
+// const START = new Date("2021-03-01");
+// const END = new Date("2021-03-28");
 const MAX_CHUNK_CHARACTERS = 200000 - 2000; // haiku max minus approx. prompt
 // const MAX_CHUNK_CHARACTERS = 10000 - 2000; // decent ollama max minus approx. prompt
 
@@ -60,14 +65,11 @@ async function analyzeCommits(useLLM: "claude" | "ollama") {
     // Create the evaluation directory
     await mkdir(EVAL_DIR, { recursive: true });
 
-    const timeRange: TimeRange = {
-      start: new Date("2021-03-01"),
-      end: new Date("2021-03-28"),
-    };
+    const timeRange: TimeRange = { start: START, end: END };
 
     // Generate evaluations for each commit
     await generateCommitEvaluations(
-      AUGUR_PATH,
+      REPO_PATH,
       projectGoal,
       llm,
       EVAL_DIR,
