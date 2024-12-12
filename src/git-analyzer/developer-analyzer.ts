@@ -3,7 +3,6 @@ import type { LLMClient } from "../llm-client.js";
 import { withRateLimit } from "../rate-limiter.js";
 
 function formatTimeRange(impacts: DeveloperImpact[]): string {
-  // Filter out invalid timestamps
   const validTimestamps = impacts
     .map((i) => i.timestamp)
     .filter((t) => !isNaN(t) && isFinite(t));
@@ -15,7 +14,6 @@ function formatTimeRange(impacts: DeveloperImpact[]): string {
   const startDate = new Date(Math.min(...validTimestamps));
   const endDate = new Date(Math.max(...validTimestamps));
 
-  // Validate dates before converting to ISO
   if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
     return "Date range unavailable";
   }
@@ -23,12 +21,90 @@ function formatTimeRange(impacts: DeveloperImpact[]): string {
   return `${startDate.toISOString().split("T")[0]} to ${endDate.toISOString().split("T")[0]}`;
 }
 
+function normalizeAuthorName(name: string): string {
+  // Remove extra spaces and convert to lowercase for comparison
+  return name.trim().toLowerCase();
+}
+
+function areAuthorsSamePerson(author1: string, author2: string): boolean {
+  const name1 = normalizeAuthorName(author1);
+  const name2 = normalizeAuthorName(author2);
+
+  // If names are exactly the same after normalization
+  if (name1 === name2) return true;
+
+  // Split names into parts
+  const parts1 = name1.split(/[\s,.]+/).filter(Boolean);
+  const parts2 = name2.split(/[\s,.]+/).filter(Boolean);
+
+  // If one name is a subset of the other (e.g., "John" vs "John Smith")
+  if (parts1.length !== parts2.length) {
+    const shorter = parts1.length < parts2.length ? parts1 : parts2;
+    const longer = parts1.length < parts2.length ? parts2 : parts1;
+
+    // Check if all parts of the shorter name appear in the longer name
+    return shorter.every((part) => longer.includes(part));
+  }
+
+  return false;
+}
+
+function combineAuthorNames(names: string[]): string {
+  // Find the longest name as it likely contains the most information
+  return names.reduce((longest, current) =>
+    current.length > longest.length ? current : longest,
+  );
+}
+
+function combineIdentities(impacts: DeveloperImpact[]): DeveloperImpact[] {
+  const authorGroups = new Map<string, string[]>();
+  const seenAuthors = new Set<string>();
+
+  // First pass: group related authors
+  impacts.forEach((impact) => {
+    const currentAuthor = impact.author;
+    let foundGroup = false;
+
+    // Check if this author belongs to any existing group
+    for (const [primaryAuthor, group] of authorGroups.entries()) {
+      if (group.some((author) => areAuthorsSamePerson(currentAuthor, author))) {
+        group.push(currentAuthor);
+        seenAuthors.add(currentAuthor);
+        foundGroup = true;
+        break;
+      }
+    }
+
+    // If no matching group found, start a new one
+    if (!foundGroup && !seenAuthors.has(currentAuthor)) {
+      authorGroups.set(currentAuthor, [currentAuthor]);
+      seenAuthors.add(currentAuthor);
+    }
+  });
+
+  // Create mapping from all author variations to their canonical name
+  const authorMap = new Map<string, string>();
+  for (const [primaryAuthor, group] of authorGroups.entries()) {
+    const canonicalName = combineAuthorNames(group);
+    group.forEach((author) => authorMap.set(author, canonicalName));
+  }
+
+  // Update impacts with canonical names
+  return impacts.map((impact) => ({
+    ...impact,
+    author: authorMap.get(impact.author) || impact.author,
+  }));
+}
+
 export function analyzeContributions(
   impacts: DeveloperImpact[],
 ): Map<string, DeveloperAnalysis> {
+  // First combine related identities
+  const combinedImpacts = combineIdentities(impacts);
+
   const analysisByDev = new Map<string, DeveloperAnalysis>();
 
-  impacts.forEach((impact) => {
+  combinedImpacts.forEach((impact) => {
     const existing = analysisByDev.get(impact.author) || {
       author: impact.author,
       totalCommits: 0,
@@ -47,7 +123,9 @@ export function analyzeContributions(
     existing.hasChunkedCommits =
       existing.hasChunkedCommits || !!impact.fromChunks;
 
-    const devImpacts = impacts.filter((i) => i.author === impact.author);
+    const devImpacts = combinedImpacts.filter(
+      (i) => i.author === impact.author,
+    );
     existing.timeRange = formatTimeRange(devImpacts);
 
     analysisByDev.set(impact.author, existing);
@@ -88,10 +166,6 @@ ${dev.hasChunkedCommits ? `- Note: Some commits were evaluated in chunks due to 
 `,
   )
   .join("\n")}
-
-If two people seem to be the same person, combine them into one entry.
-Assume that when only a first name is known, it is the same person as the full name.
-ex: John Smith and John are the same person.
 
 Please provide a thorough analysis of each developer's contributions, focusing on:
 1. Overall effectiveness and impact
