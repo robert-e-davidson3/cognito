@@ -1,4 +1,3 @@
-// src/git-analyzer/developer-analyzer.test.ts
 import { expect } from "chai";
 import { analyzeContributions } from "./developer-analyzer.js";
 import type { DeveloperImpact } from "./types.js";
