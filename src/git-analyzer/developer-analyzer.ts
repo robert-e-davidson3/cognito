@@ -22,8 +22,13 @@ function formatTimeRange(impacts: DeveloperImpact[]): string {
 }
 
 function normalizeAuthorName(name: string): string {
-  // Remove extra spaces and convert to lowercase for comparison
-  return name.trim().toLowerCase();
+  // Remove punctuation, extra spaces, and convert to lowercase
+  return name
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ") // Replace punctuation with spaces
+    .split(/\s+/) // Split on whitespace
+    .filter(Boolean) // Remove empty strings
+    .join(" ");
 }
 
 function areAuthorsSamePerson(author1: string, author2: string): boolean {
@@ -33,17 +38,15 @@ function areAuthorsSamePerson(author1: string, author2: string): boolean {
   // If names are exactly the same after normalization
   if (name1 === name2) return true;
 
-  // Split names into parts
-  const parts1 = name1.split(/[\s,.]+/).filter(Boolean);
-  const parts2 = name2.split(/[\s,.]+/).filter(Boolean);
+  // Get all parts of each name
+  const parts1 = name1.split(" ");
+  const parts2 = name2.split(" ");
 
-  // If one name is a subset of the other (e.g., "John" vs "John Smith")
-  if (parts1.length !== parts2.length) {
-    const shorter = parts1.length < parts2.length ? parts1 : parts2;
-    const longer = parts1.length < parts2.length ? parts2 : parts1;
-
-    // Check if all parts of the shorter name appear in the longer name
-    return shorter.every((part) => longer.includes(part));
+  // If both names share a common base part (ex: 'diana' in 'diana' and 'diana smith')
+  const commonParts = parts1.filter((p) => parts2.includes(p));
+  if (commonParts.length > 0) {
+    // Names must share at least one significant part (not just common words)
+    return commonParts.some((part) => part.length > 2);
   }
 
   return false;
