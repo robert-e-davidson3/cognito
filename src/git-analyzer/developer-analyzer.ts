@@ -1,6 +1,10 @@
 import type { DeveloperImpact, DeveloperAnalysis } from "./types.js";
 import type { LLMClient } from "../llm-client.js";
-import { withRateLimit } from "../rate-limiter.js";
+import {
+  withRetry,
+  evaluateRateLimit,
+  evaluate500Error,
+} from "../rate-limiter.js";
 
 function formatTimeRange(impacts: DeveloperImpact[]): string {
   const validTimestamps = impacts
@@ -177,6 +181,9 @@ Please provide a thorough analysis of each developer's contributions, focusing o
 4. Recommendations for management
 `;
 
-  const response = await withRateLimit(() => llm.qualityQuery(summaryPrompt));
+  const response = await withRetry(
+    () => llm.qualityQuery(summaryPrompt),
+    (err: unknown) => evaluateRateLimit(err) || evaluate500Error(err),
+  );
   return response.content;
 }

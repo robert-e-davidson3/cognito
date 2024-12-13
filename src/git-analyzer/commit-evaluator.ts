@@ -6,7 +6,11 @@ import type {
   MaxChunkCharacters,
 } from "./types.js";
 import { splitDiffIntoChunks } from "./commit-splitter.js";
-import { withRateLimit } from "../rate-limiter.js";
+import {
+  evaluate500Error,
+  evaluateRateLimit,
+  withRetry,
+} from "../rate-limiter.js";
 
 function parseYamlResponse(yamlString: string): any {
   try {
@@ -73,7 +77,10 @@ impact_score: [number 1-10]
 alignment_score: [number 1-10]
 `;
 
-  const response = await withRateLimit(() => llm.cheapQuery(prompt));
+  const response = await withRetry(
+    () => llm.cheapQuery(prompt),
+    (err: unknown) => evaluateRateLimit(err) || evaluate500Error(err),
+  );
   console.log("\nRaw YAML response:\n", response.content);
   const evaluation = parseYamlResponse(response.content);
   console.log("Parsed evaluation:", evaluation);
