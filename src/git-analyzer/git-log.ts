@@ -11,6 +11,61 @@ export function formatGitDateRange(range: TimeRange): {
   };
 }
 
+function isLongLineFile(content: string): boolean {
+  const lines = content.split("\n");
+  if (lines.length === 0) return false;
+
+  // Calculate average line length
+  const totalChars = content.length;
+  const avgLineLength = totalChars / lines.length;
+
+  // Consider it a long-line file if average line length exceeds 500 characters
+  return avgLineLength > 500;
+}
+
+function extractFileChanges(diff: string): { path: string; content: string }[] {
+  const files: { path: string; content: string }[] = [];
+  const fileChunks = diff.split("diff --git ").slice(1); // Skip first empty chunk
+
+  for (const chunk of fileChunks) {
+    const lines = chunk.split("\n");
+    if (lines.length < 2) continue;
+
+    // Extract file path - assumes standard git diff format
+    const pathMatch = lines[0].match(/a\/(.+) b\//);
+    if (!pathMatch) continue;
+
+    const path = pathMatch[1];
+    // Join all lines after the diff header
+    const content = lines.slice(4).join("\n"); // Skip diff header lines
+
+    files.push({ path, content });
+  }
+
+  return files;
+}
+
+function sanitizeDiff(fullDiff: string): string {
+  const files = extractFileChanges(fullDiff);
+  let sanitizedDiff = "";
+
+  for (const file of files) {
+    if (isLongLineFile(file.content)) {
+      // Replace content with a note, but keep the diff header
+      sanitizedDiff += `diff --git a/${file.path} b/${file.path}\n`;
+      sanitizedDiff += "--- a/${file.path}\n";
+      sanitizedDiff += "+++ b/${file.path}\n";
+      sanitizedDiff +=
+        "@@ File excluded from analysis - contains extremely long lines @@\n";
+    } else {
+      // Keep original diff for this file
+      sanitizedDiff += `diff --git a/${file.path} b/${file.path}\n${file.content}\n`;
+    }
+  }
+
+  return sanitizedDiff;
+}
+
 export async function getGitLog(
   repoPath: string,
   timeRange?: TimeRange,
@@ -46,6 +101,9 @@ export async function getGitLog(
         maxBuffer: 1024 * 1024 * 10,
       }).toString();
 
+      // Sanitize the diff to handle long-line files
+      const sanitizedDiff = sanitizeDiff(fullDiff);
+
       // Convert git date to timestamp
       const timestamp = new Date(dateStr).getTime();
 
@@ -56,7 +114,7 @@ export async function getGitLog(
         timestamp,
         message,
         diff,
-        fullDiff,
+        fullDiff: sanitizedDiff,
       });
     } catch (err) {
       console.error(`Error processing commit ${hash}:`, err);
