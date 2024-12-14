@@ -238,6 +238,9 @@ Create an intelligent document analysis system that understands relationships be
 
 * https://mem0.ai/ 
 * poppy? whiteboard, semantic web, context into llm
+* https://www.groundx.ai/
+* https://steady.space/
+* https://openwebui.com/
 
 ## Meetings
 ### Cedric 2024-12-12
@@ -347,3 +350,16 @@ ACTIONABLE
   * Given a vague description, refine it into concrete constraints / scope.
   * Iteratively refine with discussion with client, developers, and other stakeholders.
   * Get fed real data on how scope changes, to provide better understanding and better contracts.
+
+Idea: filter for client requests
+* task intake
+* refine requests to make them make more sense
+* call out any needed clarifications
+  * especially obvious ones
+  * ex: "I want the button to be red" -> "please give me URL for button and which button on page"
+
+Idea: time estimator
+* how long should this task usually take?
+* how long is it justified to take?
+  * can use this value if unsure
+
