@@ -1,211 +1,216 @@
 # Development Context for Cognito
+
 ## Vision
 Create an intelligent document analysis system that understands relationships between documents and can efficiently analyze them using a combination of LLM and traditional approaches.
 
 ## Core Goals
 
 ### Smart Document Context Selection
-* Primary context specification
-  * Allow specifying primary document(s) for each query
-  * Weight relevance based on relationships first, similarity second
-  * Consider query-specific relationship importance
+- Primary context specification
+  - Allow specifying primary document(s) for each query
+  - Weight relevance based on relationships first, similarity second
+  - Consider query-specific relationship importance
 
-* Document-Focused Mode
-  * Queries interpreted as document modifications
-  * Context stays focused on single document evolution
-  * Previous queries discarded to maintain small context
-  * Ideal for iterative document development:
+- Document-Focused Mode
+  - Queries interpreted as document modifications
+  - Context stays focused on single document evolution
+  - Previous queries discarded to maintain small context
+  - Ideal for:
     - TODO lists / task management
     - Document drafting and revision
     - Specification development
     - Project planning
-  * Benefits:
+  - Benefits:
     - Reduced token usage
     - More focused/coherent output
     - Clear document history
     - Better handling of long-running tasks
 
 ### Document Relationship Mapping
-* Key Competitive Advantage
-  * Most systems only use semantic similarity (embeddings)
-  * Our approach: combine similarity with explicit relationships
-  * Better context selection through relationship understanding
-  * More nuanced document connections than pure similarity
+- Key Competitive Advantage
+  - Most systems only use semantic similarity (embeddings)
+  - Our approach combines similarity with explicit relationships
+  - Better context selection through relationship understanding
+  - More nuanced document connections than pure similarity
 
-* Relationship Types
-  * Implementation relationships (code implements spec)
-  * Reference relationships (doc cites/refers to another)
-  * Dependency relationships (changes impact related docs)
-  * Version relationships (drafts, revisions, updates)
-  * Component relationships (part-of, contains, extends)
-  * Process relationships (precedes, follows, blocks)
-  
-* Detection Strategy
-  * Start with explicit relationships (cheaper/more reliable)
+- Relationship Types
+  - Implementation relationships (code implements spec)
+  - Reference relationships (doc cites/refers to another)
+  - Dependency relationships (changes impact related docs)
+  - Version relationships (drafts, revisions, updates)
+  - Component relationships (part-of, contains, extends)
+  - Process relationships (precedes, follows, blocks)
+
+- Detection Strategy
+  - Start with explicit relationships
     - Directory structure
     - File naming patterns
     - Reference patterns (imports, links, citations)
-  * Add semantic similarity as enhancement
+  - Add semantic similarity as enhancement
     - Use embeddings to suggest potential relationships
     - Validate relationships with explicit checks
     - Store in vector DB for efficient lookup
-  * Allow manual definition/correction
+  - Manual definition/correction support
     - User-defined relationships with context
     - Relationship strength scoring
     - Override automatic detection when needed
 
 ### Embeddings Strategy
-* Purpose and benefits
-  * Fast O(n) relationship detection vs O(n²) pairwise comparison
-  * Cached reuse for efficiency
-  * Support for multiple granularities (document, section, entity)
-* Empirical validation needed
-  * Test embedding similarity between documents and their summaries
-  * Validate if similarity scores correlate with summary quality
-  * Experiment with different embedding types/models
-  * Measure effectiveness for different document types
-* Potential uses
-  * Quick first-pass relationship detection
-  * Summary quality validation
-  * Automated anomaly detection (very dissimilar summary might indicate issues)
-  * Enhanced search capabilities
-* Integration approach
-  * Store embeddings alongside summaries
-  * Multiple embedding types per document
+- Purpose and Benefits
+  - Fast O(n) relationship detection vs O(n²) pairwise comparison
+  - Cached reuse for efficiency
+  - Support for multiple granularities (document, section, entity)
+
+- Empirical Validation Needed
+  - Test embedding similarity between documents and summaries
+  - Validate if similarity scores correlate with summary quality
+  - Experiment with different embedding types/models
+  - Measure effectiveness for different document types
+
+- Integration Approach
+  - Store embeddings alongside summaries
+  - Multiple embedding types per document
     - Full document embedding
     - Section/chunk embeddings
     - Entity-specific embeddings
     - Summary embeddings
-  * Use for quick filtering before expensive LLM operations
-* Research questions
-  * Impact of YAML structure on summary embeddings
-  * Handling length disparities between docs and summaries
-  * Best chunking strategy for partial embeddings
-  * Most effective similarity metrics
-  * Encoding could be float32 or something else:
-    https://huggingface.co/blog/embedding-quantization
-    Binary supposedly is almost as good with a 32x reduction in costs?
-* Caveats
-  * Only judges similarity so only works for certain relationships.
+  - Use for quick filtering before expensive LLM operations
+
+- Research Questions
+  - Impact of YAML structure on summary embeddings
+  - Handling length disparities between docs and summaries
+  - Best chunking strategy for partial embeddings
+  - Most effective similarity metrics
+  - Encoding efficiency (float32 vs binary)
+    - Binary encoding shows promise with 32x reduction in costs
+
+- Caveats
+  - Only judges similarity so only works for certain relationships
 
 ### Cost Management
-* Token usage tracking ✓
-  * Token counts tracked for all LLM operations
-  * Stored in both QueryContext and DocumentSummaryFile
-  * Usage stats available per operation
-  * Ready for cost analysis and optimization
-* Model selection optimization
-  * Use cheap models (Claude Haiku, potentially Llama) for summarization
-  * Reserve expensive models (Claude Sonnet) for complex queries
-  * Consider adding mid-tier model option for medium complexity tasks
-* Caching strategy
-  * Cache common queries and relationships
-  * Intelligent invalidation based on document changes
-  * Store embeddings for reuse
+- Token Usage Tracking ✓
+  - Token counts tracked for all LLM operations
+  - Stored in both QueryContext and DocumentSummaryFile
+  - Usage stats available per operation
+  - Ready for cost analysis and optimization
+
+- Model Selection Optimization
+  - Use cheap models (Claude Haiku, potentially Llama) for summarization
+  - Reserve expensive models (Claude Sonnet) for complex queries
+  - Consider adding mid-tier model option for medium complexity tasks
+
+- Caching Strategy
+  - Cache common queries and relationships
+  - Intelligent invalidation based on document changes
+  - Store embeddings for reuse
 
 ### UI Development
-* Current vanilla JS approach
-  * Pros: Simple, fast to prototype, full control
-  * Cons: Less ecosystem support, harder to maintain
-  * Continue with this for prototype phase
-* Future considerations
-  * Could migrate to lightweight framework like Preact if needed
-  * Focus on functionality over aesthetics initially
-  * Add basic styling for demo-ability
-* Essential features
-  * Document relationship visualization
-  * Query interface with context selection
-  * Summary and metadata viewing
-  * Manual relationship management
-  * Cost/usage tracking display
+- Current Vanilla JS Approach
+  - Pros: Simple, fast to prototype, full control
+  - Cons: Less ecosystem support, harder to maintain
+  - Continue with this for prototype phase
 
-### Toolset: Git Evaluation
-* Use LLM to evaluate contributions of ICs.
-  * Focus on programmers.
-  * Use git commits. Ideally also use PR comments, docs, and communications.
-* Analyze each unit then collect those together to analyze everything together.
-  * Measure impact of each individual.
-* Impact is measured against a project or organizational goal.
-* Future needs:
-  * New document type for git commits, so summaries of commits can be used sensibly
-    * Hooked-up to overall eval so user can dig into reasoning behind evaluations
-    * Need ability to override evaluations - maybe offer custom prompt for a commit?
-    * When a commit has an extreme evaluation, optionally re-do it on a better LLM.
-  * Ensure co-authorship of commits is recorded and used
+- Future Considerations
+  - Could migrate to lightweight framework like Preact if needed
+  - Focus on functionality over aesthetics initially
+  - Add basic styling for demo-ability
 
-#### Current
-* Evaluates each commit in a given git repo, over a given time period.
-* Then combines the evaluations for overall judgment.
-* DONE: step to combine identities (ex: "robert" and "Robert E. Davidson III")
-* DONE: time period is just wrong; need to grab and include that directly
-* DONE: handle overlarge commits better than simply skipping them
-* TODO: summaries need to be marked with the repository and project
-  * Also that means that the new document type will be associable with these
-* TODO: run against exhortos git repo, for diana and her lead dev
-    
-    
+- Essential Features
+  - Document relationship visualization
+  - Query interface with context selection
+  - Summary and metadata viewing
+  - Manual relationship management
+  - Cost/usage tracking display
+
+### Git Analysis Toolset
+- Purpose: Evaluate contributions of ICs with focus on programmers
+- Data Sources
+  - Git commits
+  - PR comments
+  - Documentation
+  - Communications
+- Future Needs
+  - New document type for git commits with:
+    - Summary integration for evaluation reasoning
+    - Ability to override evaluations with custom prompts
+    - Optional re-evaluation of extreme cases using better LLM
+  - Co-authorship tracking and evaluation
+- Analysis Approach
+  - Analyze each unit then aggregate for overall analysis
+  - Measure impact against project/organizational goals
+
+Current Status:
+- Evaluates commits over specified time period
+- Combines identity variations (e.g., "robert" and "Robert E. Davidson III")
+- Handles overlarge commits via chunking
+- Time period handling implemented
+
+TODO:
+- Mark summaries with repository and project
+- Run analysis against exhortos git repo
+
 ### Technical Improvements
 
 #### Testing
-* Unit tests
-  * Core business logic
-  * Document processing
-  * Query handling
-* Integration tests
-  * End-to-end query flows
-  * Document relationship mapping
-* Test data generation
-  * Sample document sets
-  * Known relationship patterns
+- Unit Tests
+  - Core business logic
+  - Document processing
+  - Query handling
+- Integration Tests
+  - End-to-end query flows
+  - Document relationship mapping
+- Test Data Generation
+  - Sample document sets
+  - Known relationship patterns
 
 #### Error Handling
-* API failure recovery
-  * Retry strategies
-  * Fallback models
-  * User feedback
-* Invalid document handling
-* Relationship loop detection
-* Token limit management
+- API Failure Recovery
+  - Retry strategies
+  - Fallback models
+  - User feedback
+- Invalid Document Handling
+- Relationship Loop Detection
+- Token Limit Management
 
 #### Document Support
-* Format expansion
-  * PDF with text extraction
-  * Word documents
-  * Structured data (CSV, JSON, YAML)
-  * Image OCR (future consideration)
-* Semantic handling
-  * Domain-specific handling (financial, medical, technical)
-  * Custom summarization strategies per type
-  * Relationship detection rules per type
-* Code analysis
-  * Expand to classes, interfaces, types
-  * Package/dependency analysis
-  * Architecture inference
-  * Cross-file relationship detection
+- Format Expansion
+  - PDF with text extraction
+  - Word documents
+  - Structured data (CSV, JSON, YAML)
+  - Image OCR (future consideration)
+- Semantic Handling
+  - Domain-specific processing
+  - Custom summarization strategies
+  - Relationship detection rules
+- Code Analysis
+  - Classes, interfaces, types
+  - Package/dependency analysis
+  - Architecture inference
+  - Cross-file relationship detection
 
 ### Alternative LLM Integration
-* Local model support
-  * Llama integration for cheaper operations UPDATE: works well
-  * Evaluate other open models
-  * Consider hybrid approach (local+cloud)
-* Model selection criteria
-  * Cost vs accuracy tradeoffs
-  * Task-specific selection
-  * Fallback chains
-  
+- Local Model Support
+  - Llama integration works well for cheaper operations
+  - Evaluate other open models
+  - Consider hybrid approach (local+cloud)
+- Model Selection Criteria
+  - Cost vs accuracy tradeoffs
+  - Task-specific selection
+  - Fallback chains
+
 ## Implementation Notes
 
 ### Current Status
-* Basic document analysis working
-* Simple UI partially implemented
-* Model selection implemented, but hardcoded
-* Summary storage working
-* Token usage tracking implemented and tested
-* Cost tracking data structure ready
-* Holding off on adding entrypoints - just use tests for now
+- Basic document analysis working
+- Simple UI partially implemented
+- Model selection implemented (hardcoded)
+- Summary storage working
+- Token usage tracking implemented/tested
+- Cost tracking data structure ready
+- Using tests for entrypoints currently
 
 ### Near-term TODOs
-1. ~~Add token tracking~~ ✓ Complete
+1. ✓ Add token tracking
 2. Implement basic relationship detection
 3. Enhance error handling
 4. Add unit tests
@@ -215,151 +220,173 @@ Create an intelligent document analysis system that understands relationships be
 8. Design and run embedding experiments
 9. Implement initial embedding storage
 
-### Questions to Resolve
-* Best approach for embedding generation and storage
-* Optimal caching strategy
-* How to handle very large document sets
-* Security considerations for document access
-* Impact of document format on embedding effectiveness
-* Best evaluation metrics for summary quality
-* Can transformers.js be used for summarization?
-* What cost thresholds should trigger model switching?
-* How to optimize token usage without sacrificing quality?
-* Should we implement automatic cost-based model selection?
+### Outstanding Questions
+- Best approach for embedding generation/storage
+- Optimal caching strategy
+- Handling very large document sets
+- Security considerations for document access
+- Impact of document format on embedding effectiveness
+- Best evaluation metrics for summary quality
+- Potential use of transformers.js for summarization
+- Cost thresholds for model switching
+- Token usage optimization strategy
+- Automatic cost-based model selection implementation
 
 ### Future Considerations
-* Multi-user support
-* API for external integration
-* Enhanced visualization tools
-* Real-time collaboration features
-
-# Wider World
-## Competition
-
-* https://mem0.ai/ 
-* poppy? whiteboard, semantic web, context into llm
-* https://www.groundx.ai/
-* https://steady.space/
-* https://openwebui.com/
+- Multi-user support
+- API for external integration
+- Enhanced visualization tools
+- Real-time collaboration features
 
 ## Meetings
+
 ### Cedric 2024-12-12
+- Meeting agendas need to be built from meetings
+  - FATHOM extracts and summarizes
+  - Cedric then copies the summary into email, with manual adjustments
+- Team apps exist but are problematic
+  - teamwork.com, astra, asana, jira
+  - tickets are made manually - no AI assistance
+- Cedric's job includes:
+  - Ensuring every ticket is correct (tags, estimates, client constraints)
+  - Intervening when people are blocked
+  - Justifying costs
+  - Sales-oriented client interactions
+- Time tracking requirements
+  - Using "harvest" (not toggl)
+  - Must track to quarter-hour
+  - Reports can show sub-tasks with costs
+  - Need to monitor to prevent over-work on tasks
+  - Cost justification is critical
+- High-level tasks must be:
+  - Administrative and value-based
+  - Non-technical for clients/managers/execs
+  - Cedric adds notes like "check in after xyz"
+  - Some come from emails - would be better if translated from email-speak to task-speak
+- Tools in use:
+  - Slack
+    - 1+ channels per client
+    - Links to teamwork/project management
+    - Memorializes updates
+    - Client communication (e.g. CTO)
+    - Mostly async updates
+  - Slab
+    - Like google drive for doc collab
+    - Project management, notes
+    - Technical documentation
+    - Knowledge base
+    - Working documents
+    - Must restrict knowledge by access
+      - Internal engineers restricted from some docs
+      - Clients have no slab access, just teamwork
+      - Teamwork can have private tasks
+  - Google Drive
+    - Stores contracts and such
+- Key Problems
+  - Cannot trust team (except audrey) to just do what they should
+    - Cedric has to intervene or there are emergencies
+    - Maybe LLM acts as context and attention towards details?
+  - Tasks get lost
+    - Pull tasks from communications
+    - Use calendars but they aren't ideal for everything
+    - Better to have LLM tell you, maybe via text
+  - Cost overruns
+    - Give away work for free due to comms issues
+    - Can't justify more than 20% overage without approval
+    - Still have to pay employee/contractor
+    - Need to defend agreements tactfully
+  - Scope creep
+    - Must be stopped based on contract
+    - Need to know if request is outside scope
+    - Changes go through form/email/meeting
+    - Everything MUST be in teamwork to be billable
 
-* Meeting agendas need to be built from meetings
-  * FATHOM extracts and summarizes
-  * Cedric then copies the summary into email, with some manual adjustments
-* team apps exist but suck
-  * teamwork.com, astra, asana, jira
-  * tickets are made manually - no AI assistance
-* cedric's job is to ensure every ticket is correct
-  * basic stuff like "tag things" and "include estimates"
-  * also to ensure weird stuff is fine - like client constraints
-  * also intervene with people are blocked or whatever
-* tracking time when doing client tasks. gotta be quick on it
-  * app used is "harvest" (not toggl)
-  * down to the quarter-hour
-  * can generate reports that show sub-tasks as well, to see costs
-  * gotta big on top of it because otherwise devs will work for 8 hours on a task
-  * huge part of job is justifying costs
-* high-level tasks
-  * must be administrative and value-based
-  * non-technical - audience is clients, managers, execs
-  * Cedric adds additional info like "check in after xyz"
-  * some come from emails. would be better if they could be translated from email-speak to task-speak
-* slack
-  * 1+ channels per client
-  * slack used for putting links to teamwork/project management app
-  * used to memorialize updates
-  * also for talking to client (e.g. CTO)
-  * mostly used for async updates
-* slab
-  * kinda like google drive, for doc collab.
-    * project management, notes
-  * also used for technical documentation, like how to format a PR
-  * used as a knowledge base
-  * also has working documents
-  * (ASIDE: good candidate for embeddings)
-  * must restrict knowledge by access
-    * internal engineers should not see some docs
-    * clients have no slab access, just to teamwork
-      * but teamwork can also have private tasks
-* google
-  * store contracts and such in google drive
+Time Usage:
+- Prepping for calls
+- Being on calls
+- Moving things forward
+- Emails
+  - Using Spark for email collab
+  - Using ChatGPT with prompt
+  - Can take 1.5 hours to write
+  - 5-10 emails per day
+  - Need to use Gmail API
+  - Templates are too robotic
+  - Need fast response to routine emails while maintaining personalization
 
-user stories
-* tell me anything remaining or blocking
-* all comments about xyz
-* would be cool if each project had its own "chat"
-  * all relevant context
-    * emails, docs
-    * integrtion with teamwork
-  * do not retain all of the chat back-and-forth, just the important bits
-* cannot trust team (except audrey) to just do what they should
-  * cedric has to intervene or there are emergencies
-  * maybe the LLM acts as context and attention towards these details?
-* pull tasks from communications
-* use calendars because it's hard to remember tasks
-  * but calendars aren't best for everything
-  * better to have an LLM tell you. maybe text?
-* get docs with prompt results
-* write contracts, rates, accounts receivable
-  * each task is just too much because cedric is one man, not a full team
-* todo list
-  * share with audrey
-  * organize by impact
-* PROBLEM - costs
-  * give a lot of work away for free due to comms issues
-  * estiamte, approval, expectation. can't justify more than 20% overage w/o approval
-  * have to pay out to employee/contractor anyway
-  * necessary to save face but costly
-  * cedric's job includes defending agreements w/o sounding like an asshole
-  * referring back to the contract is aggressive and not received well
-* scope creep
-  * gotta stop it! based on contract
-  * good to know if request is outside of scope
-  * changes go through online form or email or meeting recorded & analyzed (w/ FATHOM)
-* everything MUST be recorded in teamwork to be billable
-  * it's basically the company's brain
+Ideas Discussed:
+- Multiplayer doc building with LLM context
+- Scope creep detector using contracts/agreements
+- Task intake filter for refinement
+- Time estimation based on historical data
+- Integration with multiple data sources for context
 
-most time used
-* prepping for calls
-* being on calls
-* trying to move stuff forward
-* emails
-  * Spark - collab on emails
-  * chatgpt w/ prompt
-  * can take 1.5 hours to write (not good at sales, second-guess, lots of rewrites)
-  * 5 emails sent today. can be 10
-  * IDEA: grab all related emails, dump them into one file, upload to claude, ask questions of sonnet
-  * they use google, so gmail. need to use their api?
-  * email templates suck. too easy to sound robotic
-  * cedric's job is sales-oriented. clients need to like him
-  * but still need short turn-around to respond to boring/rote emails
-    * use LLM to respond faster and better
+## Competition Research
+- mem0.ai
+- poppy (whiteboard, semantic web, context into llm)
+- groundx.ai
+- steady.space
+- openwebui.com
 
-weird idea
-* multiplayer, build doc, communicate. use llm to construct context
-* like wave but not a wiki
+## Integration Requirements (from Cedric Meeting 2024-12-12)
 
-ACTIONABLE
-* Scope creep detector
-  * Given contracts and agreements (email, etc), tell me if this request is in-scope or not.
-  * A lot of scope is not defined because discovery is expensive.
-  * I need: contracts and other related docs for scope, and some request that are in and out of scope.
-* Scope figure-outer
-  * Given a vague description, refine it into concrete constraints / scope.
-  * Iteratively refine with discussion with client, developers, and other stakeholders.
-  * Get fed real data on how scope changes, to provide better understanding and better contracts.
+### Meeting/Task Management
+- Extract and summarize meeting agendas
+- Assist with ticket creation and management
+- Ensure ticket correctness (tags, estimates, constraints)
+- Track time for client tasks (quarter-hour precision)
+- Support administrative and value-based task tracking
+- Handle task translation from email communications
 
-Idea: filter for client requests
-* task intake
-* refine requests to make them make more sense
-* call out any needed clarifications
-  * especially obvious ones
-  * ex: "I want the button to be red" -> "please give me URL for button and which button on page"
+### Communication Tools
+- Harvest integration
+  - Time tracking by quarter-hour increments
+  - Sub-task cost reporting
+  - Task duration monitoring
+  - Cost justification support
+- Slack integration
+  - Client-specific channels
+  - Project management app links
+  - Async updates
+- Slab integration
+  - Project management/notes
+  - Technical documentation
+  - Knowledge base access control
+- Google Drive integration
+  - Contract storage
+  - Document collaboration
 
-Idea: time estimator
-* how long should this task usually take?
-* how long is it justified to take?
-  * can use this value if unsure
+### Priority Features
+- Project-specific chat contexts
+  - Include emails, docs, project management integration
+  - Retain important information while filtering noise
+- Task extraction from communications
+- Calendar integration for task management
+- Document prompt results
+- Contract/rate management
+- Cost tracking and justification
+- Scope management
+  - Contract adherence
+  - Change request tracking
+  - Billable work documentation
 
+### Actionable Items
+1. Scope Creep Detector
+   - Analyze contracts/agreements against requests
+   - Handle undefined scope scenarios
+   - Track scope evolution
+
+2. Scope Refinement Tool
+   - Convert vague descriptions to concrete constraints
+   - Support iterative refinement with stakeholders
+   - Learn from historical scope changes
+
+3. Request Filter
+   - Task intake processing
+   - Request refinement
+   - Clarification identification
+
+4. Time Estimation
+   - Standard task duration assessment
+   - Justifiable time allocation
+   - Historical data learning
