@@ -32,22 +32,40 @@ async function testChat(useLLM: "claude" | "ollama") {
   const chat = Chat.create("test-chat-1");
   console.log("Created new chat:", chat.id);
 
-  // Simulate a conversation
+  // Simulate a conversation focused on project planning
   const messages = [
     {
-      sender: "alice",
-      content: "Hi! I need help with the quarterly sales report.",
+      content:
+        "I need to plan out the new dashboard feature. Can you help me break down the requirements?",
     },
-    { sender: "alice", content: "Which quarter are we looking at?" },
-    { sender: "alice", content: "Q4 2023. Revenue was up 12% to $2.3M." },
-    { sender: "bob", content: "Great news! How about customer satisfaction?" },
-    { sender: "alice", content: "CSAT improved from 87% to 92%." },
+    {
+      content:
+        "The main things we need are: user authentication, real-time data updates, and customizable widgets.",
+    },
+    {
+      content:
+        "For authentication, we should support both OAuth and email/password.",
+    },
+    {
+      content: "The real-time updates should use WebSocket connections.",
+    },
+    {
+      content:
+        "Let's talk about the widget system. Each widget needs to be independently configurable.",
+    },
+    {
+      content: "The widgets should support drag-and-drop positioning.",
+    },
+    {
+      content:
+        "Going back to the authentication - we should also support SSO for enterprise customers.",
+    },
   ];
 
   // Process each message
   for (const msg of messages) {
-    console.log(`\nProcessing message from ${msg.sender}: ${msg.content}`);
-    await chatLLM.handleMessage(chat, msg.content, msg.sender);
+    console.log(`\nProcessing message from alice: ${msg.content}`);
+    await chatLLM.handleMessage(chat, msg.content, "alice");
 
     // Show current state
     console.log("\nCurrent Summary:");
@@ -56,8 +74,8 @@ async function testChat(useLLM: "claude" | "ollama") {
       console.log(currentSummary.content);
     }
 
-    console.log("\nActive Messages:");
-    const activeMessages = chat.message.getActive();
+    console.log("\nActive Messages (last 3):");
+    const activeMessages = chat.message.getActive(3);
     activeMessages.forEach((msg) => {
       console.log(`${msg.sender}: ${msg.content}`);
     });

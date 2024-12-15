@@ -108,21 +108,24 @@ export class Chat {
   readonly startedAtUnixMs: number;
   readonly summaries: ChatSummaryEntry[];
   readonly messages: ChatMessage[][];
+  readonly defaultMessageCount: number;
 
   constructor(
     id: string,
     startedAtUnixMs: number,
     summaries: ChatSummaryEntry[] = [],
     messages: ChatMessage[][] = [],
+    defaultMessageCount: number = 3,
   ) {
     this.id = id;
     this.startedAtUnixMs = startedAtUnixMs;
     this.summaries = summaries;
     this.messages = messages;
+    this.defaultMessageCount = defaultMessageCount;
   }
 
-  static create(id: string): Chat {
-    return new Chat(id, Date.now(), [], []);
+  static create(id: string, defaultMessageCount: number = 3): Chat {
+    return new Chat(id, Date.now(), [], [], defaultMessageCount);
   }
 
   // Virtual classes for cleaner operation syntax
@@ -166,7 +169,14 @@ export class Chat {
         messageVersions.push(latestMessage.delete());
         return true;
       },
-      getActive: (): ChatMessage[] => {
+      getActive: (messageCount?: number): ChatMessage[] => {
+        const limit = messageCount ?? this.defaultMessageCount;
+        return this.messages
+          .map((versions) => this.getLatestMessage(versions))
+          .filter((msg): msg is ChatMessage => msg !== null)
+          .slice(-limit);
+      },
+      getAll: (): ChatMessage[] => {
         return this.messages
           .map((versions) => this.getLatestMessage(versions))
           .filter((msg): msg is ChatMessage => msg !== null);

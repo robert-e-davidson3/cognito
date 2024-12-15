@@ -22,7 +22,7 @@ ${currentSummary.content}`
     : "No summary yet."
 }
 
-Recent messages:
+Recent messages (last ${chat.defaultMessageCount}):
 ${activeMessages.map((msg) => `${msg.sender}: ${msg.content}`).join("\n")}
 
 New message:
@@ -41,7 +41,9 @@ response: >-
 RULES:
 - Summaries should be concise but complete
 - Capture names, key facts, specific numbers, and important context
-- Respond naturally in a tone matching the conversation
+- Respond naturally as an AI assistant
+- Reference information from the summary when relevant
+- Stay focused on the current topic
 - Do NOT include any other content or explanation`;
   }
 
@@ -98,15 +100,12 @@ RULES:
     // Update summary
     chat.summary.update(summary);
 
-    // Create assistant's message with same rolling context as user's message
-    const contextMode = { type: "rolling" as const, messageCount: 3 };
-
     // Add user's message first
     const userMessage = ChatMessage.create(
       `msg_${Date.now()}_user`,
       sender,
       content,
-      contextMode,
+      { type: "rolling", messageCount: chat.defaultMessageCount },
     );
     chat.message.add(userMessage);
 
@@ -115,7 +114,7 @@ RULES:
       `msg_${Date.now()}_assistant`,
       "assistant",
       response,
-      contextMode,
+      { type: "rolling", messageCount: chat.defaultMessageCount },
     );
     chat.message.add(assistantMessage);
 
