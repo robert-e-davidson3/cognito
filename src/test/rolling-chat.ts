@@ -34,38 +34,19 @@ async function testChat(useLLM: "claude" | "ollama") {
 
   // Simulate a conversation focused on project planning
   const messages = [
-    {
-      content:
-        "I need to plan out the new dashboard feature. Can you help me break down the requirements?",
-    },
-    {
-      content:
-        "The main things we need are: user authentication, real-time data updates, and customizable widgets.",
-    },
-    {
-      content:
-        "For authentication, we should support both OAuth and email/password.",
-    },
-    {
-      content: "The real-time updates should use WebSocket connections.",
-    },
-    {
-      content:
-        "Let's talk about the widget system. Each widget needs to be independently configurable.",
-    },
-    {
-      content: "The widgets should support drag-and-drop positioning.",
-    },
-    {
-      content:
-        "Going back to the authentication - we should also support SSO for enterprise customers.",
-    },
+    "I need to plan out the new dashboard feature. Can you help me break down the requirements?",
+    "The main things we need are: user authentication, real-time data updates, and customizable widgets.",
+    "For authentication, we should support both OAuth and email/password.",
+    "The real-time updates should use WebSocket connections.",
+    "Let's talk about the widget system. Each widget needs to be independently configurable.",
+    "The widgets should support drag-and-drop positioning.",
+    "Going back to the authentication - we should also support SSO for enterprise customers.",
   ];
 
-  // Process each message
+  // Process each message using rolling context
   for (const msg of messages) {
-    console.log(`\nProcessing message from alice: ${msg.content}`);
-    await chatLLM.handleMessage(chat, msg.content, "alice");
+    console.log(`\nProcessing message from alice: ${msg}`);
+    await chatLLM.handleMessage(chat, msg, "alice");
 
     // Show current state
     console.log("\nCurrent Summary:");
@@ -80,6 +61,28 @@ async function testChat(useLLM: "claude" | "ollama") {
       console.log(`${msg.sender}: ${msg.content}`);
     });
   }
+
+  // Now demonstrate the difference with full context
+  console.log("\n=== Testing Full Context vs Rolling Context ===\n");
+
+  const newMessage =
+    "Can you summarize all the authentication requirements we discussed?";
+
+  console.log("Processing with full context...");
+  const fullContextMessages = chat.message.getAll();
+  console.log(`\nAll messages available (${fullContextMessages.length}):`);
+  fullContextMessages.forEach((msg) => {
+    console.log(`${msg.sender}: ${msg.content}`);
+  });
+
+  // Process the same message with full context
+  const fullContextResponse = await chatLLM.handleMessage(
+    chat,
+    newMessage,
+    "alice",
+  );
+  console.log("\nFull Context Response:");
+  console.log(fullContextResponse.content);
 }
 
 // Run test
