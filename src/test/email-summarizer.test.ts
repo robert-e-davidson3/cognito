@@ -7,7 +7,7 @@ import { config as dotenv } from "dotenv";
 import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
 import { DocumentStore } from "../document-store.js";
 import { QueryStore } from "../query-store.js";
-import { summarizeContent } from "../summarizers.js";
+import { summarizeContent } from "../summarize/index.js";
 import { executeQuery } from "../query.js";
 
 // Load environment variables
