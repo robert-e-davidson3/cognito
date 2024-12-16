@@ -1,12 +1,18 @@
 import { writeFile, mkdir, readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { stringify, parse } from "yaml";
+import { FileWatcher, WatchConfig } from "../server/watcher.js";
 
 export class KnowledgeBase {
+  private fileWatcher: FileWatcher;
+
   constructor(
     private config: KnowledgeBaseConfig,
     private baseDir: string,
-  ) {}
+  ) {
+    this.fileWatcher = new FileWatcher();
+    this.fileWatcher.onChanges(() => this.handleFileChanges());
+  }
 
   static async create(
     config: KnowledgeBaseConfig,
@@ -15,6 +21,12 @@ export class KnowledgeBase {
     const kb = new KnowledgeBase(config, baseDir);
     await mkdir(join(baseDir, config.metadata_directory), { recursive: true });
     await mkdir(join(baseDir, config.cache_directory), { recursive: true });
+
+    // Set up watchers for initial directories
+    for (const watchConfig of config.watch_directories) {
+      await kb.fileWatcher.addPath(watchConfig);
+    }
+
     return kb;
   }
 
@@ -23,7 +35,7 @@ export class KnowledgeBase {
       const configPath = join(baseDir, "config.yaml");
       const configText = await readFile(configPath, "utf8");
       const config = parse(configText) as KnowledgeBaseConfig;
-      return new KnowledgeBase(config, baseDir);
+      return await KnowledgeBase.create(config, baseDir);
     } catch (error) {
       throw new Error(
         "Failed to load existing knowledge base. If this is a new knowledge base, use create() instead.",
@@ -31,30 +43,34 @@ export class KnowledgeBase {
     }
   }
 
+  private async handleFileChanges() {
+    // Here you would implement the logic to update metadata when files change
+    // For now, this is a placeholder
+  }
+
   async serialize(path: string): Promise<void> {
+    // Update watch_directories from actual watcher state
+    this.config.watch_directories = this.fileWatcher.getWatchedPaths();
     await writeFile(path, stringify(this.config), "utf8");
   }
 
   get watcher() {
     return {
-      get: (): ReadonlyArray<WatchDirectory> => {
-        return this.config.watch_directories;
+      get: (): ReadonlyArray<WatchConfig> => {
+        return this.fileWatcher.getWatchedPaths();
       },
 
-      add: (dirPath: string, patterns: string[], recursive: boolean): void => {
-        this.config.watch_directories.push({
-          path: dirPath,
-          patterns,
-          recursive,
-        });
+      add: async (
+        dirPath: string,
+        patterns: string[],
+        recursive: boolean,
+      ): Promise<void> => {
+        await this.fileWatcher.addPath({ path: dirPath, patterns, recursive });
       },
 
       remove: (dirPath: string): boolean => {
-        const initialCount = this.config.watch_directories.length;
-        this.config.watch_directories = this.config.watch_directories.filter(
-          (wd) => wd.path !== dirPath,
-        );
-        return this.config.watch_directories.length < initialCount;
+        this.fileWatcher.removePath(dirPath);
+        return true;
       },
     };
   }
@@ -140,6 +156,10 @@ export class KnowledgeBase {
     };
   }
 
+  cleanup() {
+    this.fileWatcher.cleanup();
+  }
+
   private getMetadataPath(
     documentUrl: string,
     portionSelector?: string,
@@ -157,17 +177,11 @@ export class KnowledgeBase {
 }
 
 export interface KnowledgeBaseConfig {
-  watch_directories: WatchDirectory[];
+  watch_directories: WatchConfig[];
   default_llm: string;
   default_embedding_model: string;
   metadata_directory: string;
   cache_directory: string;
-}
-
-export interface WatchDirectory {
-  path: string;
-  patterns: string[];
-  recursive: boolean;
 }
 
 export interface DocumentMetadata {

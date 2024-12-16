@@ -2,6 +2,13 @@ import { watch } from "chokidar";
 import { stat, readdir } from "fs/promises";
 import { basename, join } from "path";
 import { resolve } from "path";
+import ignore from "ignore";
+
+export type WatchConfig = {
+  path: string;
+  patterns: string[];
+  recursive: boolean;
+};
 
 export type FileNode = {
   name: string;
@@ -11,7 +18,7 @@ export type FileNode = {
 };
 
 export class FileWatcher {
-  private watchedPaths: Set<string> = new Set();
+  private watchedConfigs: Map<string, WatchConfig> = new Map();
   private changeCallbacks: Set<() => void> = new Set();
   private watcher = watch([], {
     persistent: true,
@@ -19,16 +26,12 @@ export class FileWatcher {
   });
 
   constructor() {
-    // Set up watchers
     this.watcher
       .on("add", () => this.notifyChanges())
       .on("change", () => this.notifyChanges())
       .on("unlink", () => this.notifyChanges())
       .on("addDir", () => this.notifyChanges())
       .on("unlinkDir", () => this.notifyChanges());
-
-    // Load initial paths
-    this.loadWatchedPaths();
   }
 
   private notifyChanges() {
@@ -43,34 +46,50 @@ export class FileWatcher {
     this.changeCallbacks.delete(callback);
   }
 
-  private loadWatchedPaths() {
-    // TODO: Load from config file
-    // For now, just watch the current directory
-    this.addPath(process.cwd());
-  }
+  async addPath(config: WatchConfig) {
+    const absPath = resolve(config.path);
+    if (this.watchedConfigs.has(absPath)) return;
 
-  async addPath(dirPath: string) {
-    const absPath = resolve(dirPath);
-    if (this.watchedPaths.has(absPath)) return;
+    this.watchedConfigs.set(absPath, {
+      ...config,
+      path: absPath,
+    });
 
-    this.watchedPaths.add(absPath);
+    // Update the watcher's ignore patterns
+    const ig = ignore.default().add(config.patterns);
+    this.watcher.options = {
+      ...this.watcher.options,
+      ignored: [(path: string) => ig.ignores(path)],
+      depth: config.recursive ? undefined : 0,
+    };
+
     this.watcher.add(absPath);
   }
 
   removePath(dirPath: string) {
     const absPath = resolve(dirPath);
-    this.watchedPaths.delete(absPath);
+    this.watchedConfigs.delete(absPath);
     this.watcher.unwatch(absPath);
+  }
+
+  getWatchedPaths(): WatchConfig[] {
+    return Array.from(this.watchedConfigs.values());
   }
 
   async getTree(): Promise<FileNode[]> {
     const trees = await Promise.all(
-      Array.from(this.watchedPaths).map((p) => this.scanDirectory(p)),
+      Array.from(this.watchedConfigs.entries()).map(([path, config]) =>
+        this.scanDirectory(path, config.patterns, config.recursive),
+      ),
     );
     return trees;
   }
 
-  private async scanDirectory(dirPath: string): Promise<FileNode> {
+  private async scanDirectory(
+    dirPath: string,
+    ignorePatterns: string[],
+    recursive: boolean,
+  ): Promise<FileNode> {
     const stats = await stat(dirPath);
     const name = basename(dirPath);
 
@@ -82,9 +101,27 @@ export class FileWatcher {
       };
     }
 
+    if (!recursive) {
+      return {
+        name,
+        path: dirPath,
+        type: "directory",
+        children: [],
+      };
+    }
+
     const entries = await readdir(dirPath);
+    const ig = ignore.default().add(ignorePatterns);
+
     const children = await Promise.all(
-      entries.map((entry) => this.scanDirectory(join(dirPath, entry))),
+      entries
+        .filter((entry) => {
+          const relativePath = entry;
+          return !ig.ignores(relativePath);
+        })
+        .map((entry) =>
+          this.scanDirectory(join(dirPath, entry), ignorePatterns, recursive),
+        ),
     );
 
     return {

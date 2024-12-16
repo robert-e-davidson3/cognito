@@ -1,6 +1,5 @@
 import * as fs from "fs";
 import * as path from "path";
-
 import ignore, { Ignore } from "ignore";
 
 function getGitignore(directory: string) {
