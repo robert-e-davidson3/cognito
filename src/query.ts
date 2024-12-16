@@ -1,5 +1,5 @@
 import { readFile } from "fs/promises";
-import { ClaudeClient } from "./llm-client.js";
+import type { LLMClient } from "./llm-client.js";
 import type { DocumentStore } from "./document-store.js";
 import type { QueryStore } from "./query-store.js";
 import type {
@@ -233,7 +233,7 @@ export async function recordQuery(
 }
 
 export async function executeQuery(
-  claude: ClaudeClient,
+  llm: LLMClient,
   docStore: DocumentStore,
   queryStore: QueryStore,
   question: string,
@@ -247,13 +247,13 @@ export async function executeQuery(
     useSummaryThreshold,
   );
   const prompt = buildPrompt(question, relevantDocs);
-  const response = await claude.qualityQuery(prompt);
+  const response = await llm.qualityQuery(prompt);
   await recordQuery(
     queryStore,
     question,
     relevantDocs,
     response.content,
-    claude.qualityModel,
+    "llm_model", // Generic model identifier since we don't know the specific type
     response.tokenUsage,
   );
   return response.content;

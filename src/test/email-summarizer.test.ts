@@ -4,7 +4,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { config as dotenv } from "dotenv";
 
-import { ClaudeClient } from "../llm-client.js";
+import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
 import { DocumentStore } from "../document-store.js";
 import { QueryStore } from "../query-store.js";
 import { summarizeContent } from "../summarizers.js";
@@ -17,11 +17,7 @@ dotenv();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-async function runTest() {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error("ANTHROPIC_API_KEY environment variable is required");
-  }
-
+async function runTest(useLLM: "claude" | "ollama") {
   // Set up temp directories and files
   const testDir = join(__dirname, "temp");
   const summaryDir = join(testDir, "summaries");
@@ -83,19 +79,33 @@ function formatCurrency(value: number): string {
   // Create document list
   await writeFile(docListPath, `${emailPath}\n${codePath}`);
 
-  // Initialize everything
-  const claude = new ClaudeClient({
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    cheapModel: "claude-3-haiku-20240307",
-    qualityModel: "claude-3-sonnet-20240229",
-  });
+  // Initialize LLM client based on preference
+  let llm: LLMClient;
+  if (useLLM === "claude") {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      throw new Error(
+        "ANTHROPIC_API_KEY environment variable is required for Claude",
+      );
+    }
+    llm = new ClaudeClient({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      cheapModel: "claude-3-haiku-20240307",
+      qualityModel: "claude-3-sonnet-20240229",
+    });
+  } else {
+    llm = new OllamaClient("llama3.2", "llama3.2");
+  }
+
+  // Initialize stores
   const docStore = new DocumentStore({
     summaryDirPath: summaryDir,
     documentListPath: docListPath,
   });
   const queryStore = new QueryStore(historyPath);
 
-  console.log("\n=== Starting Token Tracking Test ===\n");
+  console.log(
+    `\n=== Starting Token Tracking Test (using ${useLLM.toUpperCase()}) ===\n`,
+  );
   console.log("1. Testing Document Summarization...");
 
   // Track total tokens used
@@ -107,7 +117,7 @@ function formatCurrency(value: number): string {
       console.log(`\nSummarizing ${docPath}...`);
       const content = await readFile(docPath, "utf8");
       const [summary, inputTokens, outputTokens] = await summarizeContent(
-        claude,
+        llm,
         docPath,
         content,
       );
@@ -117,7 +127,7 @@ function formatCurrency(value: number): string {
         docPath,
         ref.hashSha256Hex,
         summary,
-        claude.cheapModel,
+        llm instanceof ClaudeClient ? llm.cheapModel : "ollama",
         inputTokens,
         outputTokens,
       );
@@ -147,7 +157,7 @@ function formatCurrency(value: number): string {
   for (const question of queries) {
     console.log(`\nQuery: ${question}`);
     const response = await executeQuery(
-      claude,
+      llm,
       docStore,
       queryStore,
       question,
@@ -198,4 +208,12 @@ function formatCurrency(value: number): string {
 
 // Run the test
 console.log("Starting integration test...");
-runTest().catch(console.error);
+
+// Default to Ollama if no preference specified
+const preferredLLM = process.argv[2] as "claude" | "ollama" | undefined;
+
+if (preferredLLM) {
+  runTest(preferredLLM).catch(console.error);
+} else {
+  runTest("ollama").catch(console.error);
+}

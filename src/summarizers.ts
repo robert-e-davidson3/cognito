@@ -1,7 +1,7 @@
 import { extname } from "path";
 import { parse } from "yaml";
 import dedent from "dedent";
-import type { ClaudeClient } from "./llm-client.js";
+import type { LLMClient } from "./llm-client.js";
 import type {
   DocumentSummaryContent,
   EmailSummaryContent,
@@ -9,19 +9,19 @@ import type {
   TextSummaryContent,
 } from "./types.js";
 
-function parseClaudeResponse<T>(response: string, context: string): T {
+function parseYAMLResponse<T>(response: string, context: string): T {
   try {
     return parse(response);
   } catch (err) {
     console.error(
-      `Failed to parse Claude response for ${context}. Response was:\n${response}`,
+      `Failed to parse YAML response for ${context}. Response was:\n${response}`,
     );
-    throw new Error(`Failed to parse YAML from Claude for ${context}: ${err}`);
+    throw new Error(`Failed to parse YAML from LLM for ${context}: ${err}`);
   }
 }
 
 export async function summarizeEmail(
-  claude: ClaudeClient,
+  llm: LLMClient,
   content: string,
 ): Promise<[EmailSummaryContent, number, number]> {
   const prompt = dedent`
@@ -75,8 +75,8 @@ export async function summarizeEmail(
     Email to analyze:
     ${content}`;
 
-  const response = await claude.cheapQuery(prompt);
-  const summary = parseClaudeResponse<EmailSummaryContent>(
+  const response = await llm.cheapQuery(prompt);
+  const summary = parseYAMLResponse<EmailSummaryContent>(
     response.content,
     "email",
   );
@@ -88,7 +88,7 @@ export async function summarizeEmail(
 }
 
 export async function summarizeCode(
-  claude: ClaudeClient,
+  llm: LLMClient,
   content: string,
   language: string,
 ): Promise<[CodeSummaryContent, number, number]> {
@@ -133,8 +133,8 @@ export async function summarizeCode(
     Code to analyze:
     ${content}`;
 
-  const response = await claude.cheapQuery(prompt);
-  const summary = parseClaudeResponse<CodeSummaryContent>(
+  const response = await llm.cheapQuery(prompt);
+  const summary = parseYAMLResponse<CodeSummaryContent>(
     response.content,
     "code",
   );
@@ -146,7 +146,7 @@ export async function summarizeCode(
 }
 
 export async function summarizeText(
-  claude: ClaudeClient,
+  llm: LLMClient,
   content: string,
 ): Promise<[TextSummaryContent, number, number]> {
   const prompt = dedent`
@@ -187,8 +187,8 @@ export async function summarizeText(
     Text to analyze:
     ${content}`;
 
-  const response = await claude.cheapQuery(prompt);
-  const summary = parseClaudeResponse<TextSummaryContent>(
+  const response = await llm.cheapQuery(prompt);
+  const summary = parseYAMLResponse<TextSummaryContent>(
     response.content,
     "text",
   );
@@ -200,21 +200,21 @@ export async function summarizeText(
 }
 
 export async function summarizeContent(
-  claude: ClaudeClient,
+  llm: LLMClient,
   filePath: string,
   content: string,
 ): Promise<[DocumentSummaryContent, number, number]> {
   const ext = extname(filePath).toLowerCase();
 
   if (ext === ".eml" || ext === ".msg") {
-    return summarizeEmail(claude, content);
+    return summarizeEmail(llm, content);
   }
 
   if (
     [".ts", ".js", ".py", ".java", ".cpp", ".c", ".h", ".hpp"].includes(ext)
   ) {
-    return summarizeCode(claude, content, ext.slice(1));
+    return summarizeCode(llm, content, ext.slice(1));
   }
 
-  return summarizeText(claude, content);
+  return summarizeText(llm, content);
 }

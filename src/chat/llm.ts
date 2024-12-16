@@ -1,5 +1,6 @@
 import { Chat, ChatMessage } from "./types.js";
 import type { LLMClient } from "../llm-client.js";
+import { parse } from "yaml";
 
 interface LLMChatResponse {
   summary: string;
@@ -50,37 +51,12 @@ RULES:
   private parseResponse(content: string): LLMChatResponse {
     try {
       // Remove any markdown formatting if present
-      const yamlContent = content.replace(/```yaml\n?|\n?```/g, "");
-      const lines = yamlContent.split("\n");
+      const yamlContent = content
+        .trim()
+        .replace(/^```ya?ml\n?|\n?```/g, "")
+        .replace(/^```\n/, "");
 
-      // Find the summary and response sections
-      let summaryLines: string[] = [];
-      let responseLines: string[] = [];
-      let inSummary = false;
-      let inResponse = false;
-
-      for (const line of lines) {
-        if (line.startsWith("summary:")) {
-          inSummary = true;
-          inResponse = false;
-          continue;
-        } else if (line.startsWith("response:")) {
-          inSummary = false;
-          inResponse = true;
-          continue;
-        }
-
-        if (inSummary) {
-          summaryLines.push(line.trim());
-        } else if (inResponse) {
-          responseLines.push(line.trim());
-        }
-      }
-
-      return {
-        summary: summaryLines.join(" ").replace(/^>-\s*/, ""),
-        response: responseLines.join(" ").replace(/^>-\s*/, ""),
-      };
+      return parse(yamlContent);
     } catch (err) {
       console.error("Failed to parse LLM response:", content);
       throw new Error(`Failed to parse LLM response: ${err}`);
