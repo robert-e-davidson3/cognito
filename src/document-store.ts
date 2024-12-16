@@ -66,7 +66,6 @@ export class DocumentStore {
     }
 
     const stats = await stat(docPath);
-
     summaryFile.summaries.push({
       hashSha256Hex,
       fileSizeBytes: stats.size,

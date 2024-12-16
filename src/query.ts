@@ -1,5 +1,5 @@
 import { readFile } from "fs/promises";
-import { ClaudeClient } from "./claude-client.js";
+import { ClaudeClient } from "./llm-client.js";
 import type { DocumentStore } from "./document-store.js";
 import type { QueryStore } from "./query-store.js";
 import type {

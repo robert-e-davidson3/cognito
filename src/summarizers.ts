@@ -1,7 +1,7 @@
 import { extname } from "path";
-import { parse, stringify } from "yaml";
+import { parse } from "yaml";
 import dedent from "dedent";
-import type { ClaudeClient } from "./claude-client.js";
+import type { ClaudeClient } from "./llm-client.js";
 import type {
   DocumentSummaryContent,
   EmailSummaryContent,

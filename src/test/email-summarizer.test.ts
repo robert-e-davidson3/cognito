@@ -4,7 +4,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { config as dotenv } from "dotenv";
 
-import { ClaudeClient, ClaudeConfig } from "../claude-client.js";
+import { ClaudeClient } from "../llm-client.js";
 import { DocumentStore } from "../document-store.js";
 import { QueryStore } from "../query-store.js";
 import { summarizeContent } from "../summarizers.js";
@@ -16,12 +16,6 @@ dotenv();
 // Get __dirname equivalent in ESM
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-const CLAUDE_CONFIG: ClaudeConfig = {
-  apiKey: process.env.ANTHROPIC_API_KEY || "",
-  cheapModel: "claude-3-haiku-20240307",
-  qualityModel: "claude-3-sonnet-20240229",
-};
 
 async function runTest() {
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -91,8 +85,9 @@ function formatCurrency(value: number): string {
 
   // Initialize everything
   const claude = new ClaudeClient({
-    ...CLAUDE_CONFIG,
     apiKey: process.env.ANTHROPIC_API_KEY,
+    cheapModel: "claude-3-haiku-20240307",
+    qualityModel: "claude-3-sonnet-20240229",
   });
   const docStore = new DocumentStore({
     summaryDirPath: summaryDir,

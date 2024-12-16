@@ -1,9 +1,14 @@
 import { Router } from "express";
 import { readFile } from "fs/promises";
 import { FileWatcher } from "./watcher.js";
-import { MetadataStore } from "./metadata.js";
+import { MetadataStore } from "../metadata.js";
+import { join } from "path";
 
-export function createRoutes(watcher: FileWatcher, metadata: MetadataStore) {
+export function createRoutes(
+  watcher: FileWatcher,
+  metadata: MetadataStore,
+  dirname: string,
+): Router {
   const router = Router();
 
   // Get file tree
@@ -47,6 +52,36 @@ export function createRoutes(watcher: FileWatcher, metadata: MetadataStore) {
     } catch (err) {
       res.status(500).json({ error: "Failed to remove watch path" });
     }
+  });
+
+  // SSE endpoint for file changes
+  router.get("/changes", (req, res) => {
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    // Helper to send updates
+    const sendUpdate = () => {
+      watcher.getTree().then((tree) => {
+        res.write(`data: ${JSON.stringify(tree)}\n\n`);
+      });
+    };
+
+    // Send initial tree
+    sendUpdate();
+
+    // Subscribe to file changes
+    watcher.onChanges(sendUpdate);
+
+    // Clean up on client disconnect
+    req.on("close", () => {
+      watcher.offChanges(sendUpdate);
+    });
+  });
+
+  // Serve main HTML
+  router.get("/", (req, res) => {
+    res.sendFile(join(dirname, "public", "index.html"));
   });
 
   return router;
