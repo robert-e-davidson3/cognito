@@ -7,19 +7,39 @@ import {
   readdir,
   stat,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import { stringify, parse } from "yaml";
-import { FileWatcher, WatchConfig, FileNode } from "./watcher.js";
+import { watch } from "chokidar";
+
+export type FileNode = {
+  name: string;
+  path: string;
+  type: "file" | "directory";
+  children?: FileNode[];
+};
+
+export type WatchConfig = {
+  path: string;
+  patterns: string[];
+  recursive: boolean;
+};
 
 export class KnowledgeBase {
-  private fileWatcher: FileWatcher;
+  private fileWatcher;
 
   constructor(
     private config: KnowledgeBaseConfig,
     private baseDir: string,
   ) {
-    this.fileWatcher = new FileWatcher();
-    this.fileWatcher.onChanges(() => this.handleFileChanges());
+    // Create watcher with default options
+    this.fileWatcher = watch([], {
+      persistent: true,
+      ignoreInitial: false,
+      ignored: [],
+      depth: undefined,
+    });
+
+    this.fileWatcher.on("all", () => this.handleFileChanges());
   }
 
   static async create(
@@ -32,7 +52,10 @@ export class KnowledgeBase {
 
     // Set up watchers for initial directories
     for (const watchConfig of config.watch_directories) {
-      await kb.fileWatcher.addPath(watchConfig);
+      // Update watcher options for this path
+      kb.fileWatcher.options.ignored = watchConfig.patterns;
+      kb.fileWatcher.options.depth = watchConfig.recursive ? undefined : 0;
+      kb.fileWatcher.add(watchConfig.path);
     }
 
     return kb;
@@ -52,15 +75,53 @@ export class KnowledgeBase {
   }
 
   private async handleFileChanges() {
-    const currentFiles = await this.fileWatcher.getTree();
+    // Get current watched paths
+    const watchedPaths = this.fileWatcher.getWatched();
     const processedPaths = new Set<string>();
 
-    // Process all current files
-    for (const tree of currentFiles) {
-      await this.processFileNode(tree, processedPaths);
+    // Process each watched path
+    for (const [dir, files] of Object.entries(watchedPaths)) {
+      for (const file of files) {
+        const fullPath = join(dir, file);
+        processedPaths.add(fullPath);
+
+        try {
+          const content = await readFile(fullPath);
+          const hashSha256Hex = createHash("sha256")
+            .update(content)
+            .digest("hex");
+          const fileUrl = `file://${fullPath}`;
+
+          const existing = await this.metadata.get(fileUrl);
+
+          if (!existing) {
+            // New file
+            const stats = await stat(fullPath);
+            await this.metadata.create(
+              fileUrl,
+              {
+                content_type: this.inferContentType(fullPath),
+                created_date: stats.birthtime.toISOString(),
+              },
+              hashSha256Hex,
+            );
+          } else {
+            // Check if content changed
+            const lastEntry = existing.history[0];
+            if (
+              "deleted" in lastEntry ||
+              lastEntry.content_hash !== hashSha256Hex
+            ) {
+              await this.metadata.update(fileUrl, hashSha256Hex);
+            }
+          }
+        } catch (error) {
+          console.error(`Error processing file ${fullPath}:`, error);
+        }
+      }
     }
 
-    // Handle deletions by checking metadata directory
+    // Handle deletions
     const metadataDir = join(this.baseDir, this.config.metadata_directory);
     const metadataFiles = await readdir(metadataDir);
 
@@ -84,52 +145,42 @@ export class KnowledgeBase {
     }
   }
 
-  private async processFileNode(
-    node: FileNode,
-    processedPaths: Set<string>,
-  ): Promise<void> {
-    if (node.type === "directory" && node.children) {
-      for (const child of node.children) {
-        await this.processFileNode(child, processedPaths);
-      }
-      return;
+  private async buildFileTree(
+    dirPath: string,
+    recursive = true,
+  ): Promise<FileNode> {
+    const stats = await stat(dirPath);
+    const name = basename(dirPath);
+
+    if (!stats.isDirectory()) {
+      return { name, path: dirPath, type: "file" };
     }
 
-    if (node.type !== "file") return;
-
-    const fileUrl = `file://${node.path}`;
-    processedPaths.add(node.path);
-
-    try {
-      const content = await readFile(node.path);
-      const hashSha256Hex = createHash("sha256").update(content).digest("hex");
-
-      const existing = await this.metadata.get(fileUrl);
-
-      if (!existing) {
-        // New file
-        const stats = await stat(node.path);
-        await this.metadata.create(
-          fileUrl,
-          {
-            content_type: this.inferContentType(node.path),
-            created_date: stats.birthtime.toISOString(),
-          },
-          hashSha256Hex,
-        );
-      } else {
-        // Check if content changed
-        const lastEntry = existing.history[0];
-        if (
-          "deleted" in lastEntry ||
-          lastEntry.content_hash !== hashSha256Hex
-        ) {
-          await this.metadata.update(fileUrl, hashSha256Hex);
-        }
-      }
-    } catch (error) {
-      console.error(`Error processing file ${node.path}:`, error);
+    if (!recursive) {
+      const entries = await readdir(dirPath);
+      const children = await Promise.all(
+        entries.map(async (entry) => {
+          const path = join(dirPath, entry);
+          const stats = await stat(path);
+          return {
+            name: entry,
+            path,
+            type: stats.isDirectory()
+              ? ("directory" as const)
+              : ("file" as const),
+          };
+        }),
+      );
+      return { name, path: dirPath, type: "directory", children };
     }
+
+    const entries = await readdir(dirPath);
+    const children = await Promise.all(
+      entries.map((entry) =>
+        this.buildFileTree(join(dirPath, entry), recursive),
+      ),
+    );
+    return { name, path: dirPath, type: "directory", children };
   }
 
   private inferContentType(filepath: string): string {
@@ -152,27 +203,40 @@ export class KnowledgeBase {
 
   async serialize(path: string): Promise<void> {
     // Update watch_directories from actual watcher state
-    this.config.watch_directories = this.fileWatcher.getWatchedPaths();
+    const watched = this.fileWatcher.getWatched();
+    this.config.watch_directories = Object.keys(watched).map((dir) => ({
+      path: dir,
+      patterns: [], // We don't track patterns after initial setup
+      recursive: true, // Default to recursive
+    }));
     await writeFile(path, stringify(this.config), "utf8");
   }
 
   get watcher() {
     return {
-      get: (): ReadonlyArray<WatchConfig> => {
-        return this.fileWatcher.getWatchedPaths();
-      },
-
       add: async (
         dirPath: string,
         patterns: string[],
         recursive: boolean,
       ): Promise<void> => {
-        await this.fileWatcher.addPath({ path: dirPath, patterns, recursive });
+        // Update watcher options first
+        this.fileWatcher.options.ignored = patterns;
+        this.fileWatcher.options.depth = recursive ? undefined : 0;
+        this.fileWatcher.add(dirPath);
       },
 
       remove: (dirPath: string): boolean => {
-        this.fileWatcher.removePath(dirPath);
+        this.fileWatcher.unwatch(dirPath);
         return true;
+      },
+
+      // Return tree for UI
+      getTree: async () => {
+        const watched = this.fileWatcher.getWatched();
+        const trees = await Promise.all(
+          Object.keys(watched).map((dir) => this.buildFileTree(dir)),
+        );
+        return trees;
       },
     };
   }
@@ -265,7 +329,7 @@ export class KnowledgeBase {
   }
 
   cleanup() {
-    this.fileWatcher.cleanup();
+    this.fileWatcher.close();
   }
 
   private getMetadataPath(
