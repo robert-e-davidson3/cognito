@@ -12,9 +12,9 @@
     "build": "npm run clean && npm run build:server && npm run build:client && npm run copy-static",
     "start": "node dist/server.js",
     "dev": "node --loader ts-node/esm src/server.ts",
-    "test:unit": "mocha --loader=ts-node/esm 'src/**/*.test.ts'",
+    "test:unit": "mocha --loader=ts-node/esm \"$@\"",
+    "test:unit:all": "mocha --loader=ts-node/esm 'src/**/*.test.ts'",
     "test:integration": "node --loader ts-node/esm",
-    "test": "npm run test:unit",
     "combine-git-dir": "node --loader ts-node/esm src/scripts/combine-git-dir.ts"
   },
   "author": "robert.e.davidson3",
