@@ -11,19 +11,6 @@ import { join, basename } from "node:path";
 import { stringify, parse } from "yaml";
 import { watch } from "chokidar";
 
-export type FileNode = {
-  name: string;
-  path: string;
-  type: "file" | "directory";
-  children?: FileNode[];
-};
-
-export type WatchConfig = {
-  path: string;
-  patterns: string[];
-  recursive: boolean;
-};
-
 export class KnowledgeBase {
   private fileWatcher;
 
@@ -348,6 +335,13 @@ export class KnowledgeBase {
   }
 }
 
+export type FileNode = {
+  name: string;
+  path: string;
+  type: "file" | "directory";
+  children?: FileNode[];
+};
+
 export interface KnowledgeBaseConfig {
   watch_directories: WatchConfig[];
   default_llm: string;
@@ -355,6 +349,12 @@ export interface KnowledgeBaseConfig {
   metadata_directory: string;
   cache_directory: string;
 }
+
+export type WatchConfig = {
+  path: string;
+  patterns: string[];
+  recursive: boolean;
+};
 
 export interface DocumentMetadata {
   document_url: string;
