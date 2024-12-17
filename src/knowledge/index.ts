@@ -1,7 +1,15 @@
-import { writeFile, mkdir, readFile, access } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  writeFile,
+  mkdir,
+  readFile,
+  access,
+  readdir,
+  stat,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { stringify, parse } from "yaml";
-import { FileWatcher, WatchConfig } from "../server/watcher.js";
+import { FileWatcher, WatchConfig, FileNode } from "./watcher.js";
 
 export class KnowledgeBase {
   private fileWatcher: FileWatcher;
@@ -44,8 +52,102 @@ export class KnowledgeBase {
   }
 
   private async handleFileChanges() {
-    // Here you would implement the logic to update metadata when files change
-    // For now, this is a placeholder
+    const currentFiles = await this.fileWatcher.getTree();
+    const processedPaths = new Set<string>();
+
+    // Process all current files
+    for (const tree of currentFiles) {
+      await this.processFileNode(tree, processedPaths);
+    }
+
+    // Handle deletions by checking metadata directory
+    const metadataDir = join(this.baseDir, this.config.metadata_directory);
+    const metadataFiles = await readdir(metadataDir);
+
+    for (const metadataFile of metadataFiles) {
+      if (!metadataFile.endsWith(".yaml")) continue;
+
+      const metadata = parse(
+        await readFile(join(metadataDir, metadataFile), "utf8"),
+      ) as DocumentMetadata;
+      if (!metadata.document_url.startsWith("file://")) continue;
+
+      const filePath = new URL(metadata.document_url).pathname;
+      if (!processedPaths.has(filePath)) {
+        // File no longer exists, add deletion entry
+        await this.metadata.update(
+          metadata.document_url,
+          "",
+          metadata.portion_selector,
+        );
+      }
+    }
+  }
+
+  private async processFileNode(
+    node: FileNode,
+    processedPaths: Set<string>,
+  ): Promise<void> {
+    if (node.type === "directory" && node.children) {
+      for (const child of node.children) {
+        await this.processFileNode(child, processedPaths);
+      }
+      return;
+    }
+
+    if (node.type !== "file") return;
+
+    const fileUrl = `file://${node.path}`;
+    processedPaths.add(node.path);
+
+    try {
+      const content = await readFile(node.path);
+      const hashSha256Hex = createHash("sha256").update(content).digest("hex");
+
+      const existing = await this.metadata.get(fileUrl);
+
+      if (!existing) {
+        // New file
+        const stats = await stat(node.path);
+        await this.metadata.create(
+          fileUrl,
+          {
+            content_type: this.inferContentType(node.path),
+            created_date: stats.birthtime.toISOString(),
+          },
+          hashSha256Hex,
+        );
+      } else {
+        // Check if content changed
+        const lastEntry = existing.history[0];
+        if (
+          "deleted" in lastEntry ||
+          lastEntry.content_hash !== hashSha256Hex
+        ) {
+          await this.metadata.update(fileUrl, hashSha256Hex);
+        }
+      }
+    } catch (error) {
+      console.error(`Error processing file ${node.path}:`, error);
+    }
+  }
+
+  private inferContentType(filepath: string): string {
+    const ext = filepath.split(".").pop()?.toLowerCase();
+    const contentTypes: Record<string, string> = {
+      txt: "text/plain",
+      md: "text/markdown",
+      json: "application/json",
+      yaml: "application/yaml",
+      yml: "application/yaml",
+      js: "application/javascript",
+      ts: "application/typescript",
+      pdf: "application/pdf",
+      doc: "application/msword",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+
+    return contentTypes[ext ?? ""] || "application/octet-stream";
   }
 
   async serialize(path: string): Promise<void> {
@@ -140,12 +242,18 @@ export class KnowledgeBase {
           throw new Error(`No metadata found for document: ${documentUrl}`);
         }
 
-        const newEntry: HistoryEntry = {
-          timestamp: new Date().toISOString(),
-          content_hash: contentHash,
-          llm_analysis: llmAnalysis,
-          embedding: embedding,
-        };
+        const newEntry: HistoryEntry =
+          contentHash === ""
+            ? {
+                timestamp: new Date().toISOString(),
+                deleted: true,
+              }
+            : {
+                timestamp: new Date().toISOString(),
+                content_hash: contentHash,
+                llm_analysis: llmAnalysis,
+                embedding: embedding,
+              };
 
         existing.history.unshift(newEntry);
 
@@ -191,12 +299,17 @@ export interface DocumentMetadata {
   history: HistoryEntry[];
 }
 
-export interface HistoryEntry {
-  timestamp: string;
-  content_hash: string;
-  llm_analysis?: LLMAnalysis;
-  embedding?: Embedding;
-}
+export type HistoryEntry =
+  | {
+      timestamp: string;
+      content_hash: string;
+      llm_analysis?: LLMAnalysis;
+      embedding?: Embedding;
+    }
+  | {
+      timestamp: string;
+      deleted: true;
+    };
 
 export interface StaticMetadata {
   auth_info_url?: string;

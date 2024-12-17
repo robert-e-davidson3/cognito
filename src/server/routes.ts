@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { readFile } from "fs/promises";
-import { FileWatcher } from "./watcher.js";
+import { FileWatcher } from "../knowledge/watcher.js";
 import { MetadataStore } from "../metadata.js";
 import { join } from "path";
 

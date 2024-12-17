@@ -1,7 +1,7 @@
 import express from "express";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
-import { FileWatcher } from "./watcher.js";
+import { FileWatcher } from "../knowledge/watcher.js";
 import { MetadataStore } from "../metadata.js";
 import { createRoutes } from "./routes.js";
 
