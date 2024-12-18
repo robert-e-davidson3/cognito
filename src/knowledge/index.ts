@@ -87,6 +87,18 @@ export class KnowledgeBase {
           (config) => config.path !== dirPath,
         );
       },
+
+      getTrees: async (): Promise<FileNode[]> => {
+        return this.fsWatcher?.getTrees() || [];
+      },
+
+      on: (event: "file", listener: (file: FileEvent) => void) => {
+        this.fsWatcher?.on(event, listener);
+      },
+
+      off: (event: "file", listener: (file: FileEvent) => void) => {
+        this.fsWatcher?.off(event, listener);
+      },
     };
   }
 
@@ -267,8 +279,6 @@ export interface KnowledgeBaseConfig {
   watch_directories: WatchConfig[];
   default_llm: string;
   default_embedding_model: string;
-  metadata_directory: string;
-  cache_directory: string;
 }
 
 // Typescript representation of the metadata store.

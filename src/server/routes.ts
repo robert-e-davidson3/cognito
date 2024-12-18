@@ -1,20 +1,18 @@
 import { Router } from "express";
 import { readFile } from "fs/promises";
-import { FileWatcher } from "../knowledge/watcher.js";
-import { MetadataStore } from "../metadata.js";
 import { join } from "path";
+import { KnowledgeBase } from "../knowledge/index.js";
 
 export function createRoutes(
-  watcher: FileWatcher,
-  metadata: MetadataStore,
+  knowledge: KnowledgeBase,
   dirname: string,
 ): Router {
   const router = Router();
 
   // Get file tree
-  router.get("/tree", async (req, res) => {
+  router.get("/tree", async (_, res) => {
     try {
-      const tree = await watcher.getTree();
+      const tree = await knowledge.watcher.getTrees();
       res.json(tree);
     } catch (err) {
       res.status(500).json({ error: "Failed to get file tree" });
@@ -36,7 +34,7 @@ export function createRoutes(
   router.post("/watch", async (req, res) => {
     try {
       const { path } = req.body;
-      await watcher.addPath(path);
+      await knowledge.watcher.add(path);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to add watch path" });
@@ -47,7 +45,7 @@ export function createRoutes(
   router.delete("/watch", async (req, res) => {
     try {
       const { path } = req.body;
-      watcher.removePath(path);
+      knowledge.watcher.remove(path);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to remove watch path" });
@@ -55,14 +53,14 @@ export function createRoutes(
   });
 
   // SSE endpoint for file changes
-  router.get("/changes", (req, res) => {
+  router.get("/changes", async (req, res) => {
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
 
     // Helper to send updates
     const sendUpdate = () => {
-      watcher.getTree().then((tree) => {
+      knowledge.watcher.getTrees().then((tree) => {
         res.write(`data: ${JSON.stringify(tree)}\n\n`);
       });
     };
@@ -71,16 +69,16 @@ export function createRoutes(
     sendUpdate();
 
     // Subscribe to file changes
-    watcher.onChanges(sendUpdate);
+    knowledge.watcher.on("file", sendUpdate);
 
     // Clean up on client disconnect
     req.on("close", () => {
-      watcher.offChanges(sendUpdate);
+      knowledge.watcher.off("file", sendUpdate);
     });
   });
 
   // Serve main HTML
-  router.get("/", (req, res) => {
+  router.get("/", (_, res) => {
     res.sendFile(join(dirname, "public", "index.html"));
   });
 
