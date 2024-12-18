@@ -13,6 +13,8 @@ export interface QueryResponse {
 }
 
 export interface LLMClient {
+  cheapModel: string;
+  qualityModel: string;
   cheapQuery(content: string): Promise<QueryResponse>;
   qualityQuery(content: string): Promise<QueryResponse>;
 }
@@ -87,8 +89,8 @@ interface OllamaResponse {
 
 export class OllamaClient implements LLMClient {
   constructor(
-    private cheapModel: string = "llama3.2",
-    private qualityModel: string = "llama3.2",
+    readonly cheapModel: string = "llama3.2",
+    readonly qualityModel: string = "llama3.2",
   ) {}
 
   private async query(content: string, model: string): Promise<QueryResponse> {

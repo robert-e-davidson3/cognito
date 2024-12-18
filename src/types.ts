@@ -72,6 +72,7 @@ export interface TextSummaryContent extends BaseSummaryContent {
 }
 
 export interface QueryContext {
+  id: string; // Unique identifier for the query
   question: string;
   includedRefs: DocumentRef[];
   totalInputChars: number;
@@ -80,6 +81,7 @@ export interface QueryContext {
   response: string;
   model: string;
   tokenUsage: TokenUsage;
+  previousQueryId?: string; // Reference to previous query for chat continuity
 }
 
 export interface QueryHistory {

@@ -1,0 +1,209 @@
+import { join } from "path";
+import { readFile } from "fs/promises";
+import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
+import { QueryStore } from "../query-store.js";
+import type { LLMClient } from "../llm-client.js";
+import { ClaudeClient } from "../llm-client.js";
+
+interface DevAssistantConfig {
+  gitRepoPath: string;
+  looseFilesPath: string;
+  knowledgeDir: string;
+  queryHistoryPath: string;
+}
+
+class DevelopmentAssistant {
+  private kb: KnowledgeBase;
+  private queryStore: QueryStore;
+  private llm: LLMClient;
+
+  constructor(
+    private config: DevAssistantConfig,
+    kb: KnowledgeBase,
+    queryStore: QueryStore,
+    llm: LLMClient,
+  ) {
+    this.kb = kb;
+    this.queryStore = queryStore;
+    this.llm = llm;
+  }
+
+  static async create(
+    config: DevAssistantConfig,
+    llm: LLMClient,
+  ): Promise<DevelopmentAssistant> {
+    // Read .gitignore from repo
+    let gitignoreRules: string[] = [
+      ".git",
+      "node_modules",
+      "dist",
+      ".env",
+      "package-lock.json",
+      "yarn.lock",
+      "*.log",
+      "temp",
+      "tmp",
+      "coverage",
+    ];
+
+    try {
+      const gitignore = await readFile(
+        join(config.gitRepoPath, ".gitignore"),
+        "utf8",
+      );
+      gitignoreRules = gitignoreRules.concat(
+        gitignore.split("\n").filter((line) => line && !line.startsWith("#")),
+      );
+    } catch (err) {
+      console.warn("No .gitignore found, using default ignore rules");
+    }
+
+    // Initialize KnowledgeBase
+    const kbConfig: KnowledgeBaseConfig = {
+      watch_directories: [
+        {
+          path: config.gitRepoPath,
+          recursive: true,
+          ignored: gitignoreRules,
+        },
+        {
+          path: config.looseFilesPath,
+          recursive: true,
+          ignored: [".git"],
+        },
+      ],
+      default_llm: "claude-3-haiku-20240307",
+      default_embedding_model: "all-MiniLM-L6-v2",
+    };
+
+    let kb: KnowledgeBase;
+    try {
+      kb = await KnowledgeBase.load(config.knowledgeDir);
+    } catch {
+      kb = await KnowledgeBase.create(kbConfig, config.knowledgeDir);
+    }
+
+    // Initialize query store
+    const queryStore = new QueryStore(config.queryHistoryPath);
+
+    return new DevelopmentAssistant(config, kb, queryStore, llm);
+  }
+
+  private async buildPrompt(
+    question: string,
+    contextFiles: string[],
+    promptPath: string,
+  ): Promise<string> {
+    let prompt = "";
+
+    // Add user-specified prompt
+    try {
+      const promptContent = await readFile(promptPath, "utf8");
+      prompt += `${promptContent}\n\n`;
+    } catch (err) {
+      throw new Error(`Failed to read prompt file: ${err}`);
+    }
+
+    // Add code context
+    prompt += "Relevant Code Files:\n";
+    for (const file of contextFiles) {
+      prompt += `${file}\n\n`;
+    }
+
+    // Add the actual question
+    prompt += `Question: ${question}`;
+
+    return prompt;
+  }
+
+  async query(
+    question: string,
+    promptPath: string,
+    existingQueryId?: string,
+  ): Promise<string> {
+    // If continuing from existing query, load its context
+    let baseContext = null;
+    if (existingQueryId) {
+      const queries = await this.queryStore.getQueries();
+      baseContext = queries.find((q) => q.id === existingQueryId);
+      if (!baseContext) {
+        throw new Error(`Query ${existingQueryId} not found`);
+      }
+    }
+
+    // Get context files
+    const contextFiles = baseContext
+      ? baseContext.includedRefs.map((ref) => ref.path)
+      : (await this.kb.watcher.getTrees()).map((tree) => tree.path);
+
+    // Build and send prompt
+    const prompt = await this.buildPrompt(question, contextFiles, promptPath);
+    const response = await this.llm.qualityQuery(prompt);
+
+    // Record query for future reference
+    const queryContext = {
+      id: `query_${Date.now()}`,
+      question,
+      includedRefs: contextFiles.map((path) => ({ path, hashSha256Hex: "" })),
+      totalInputChars: prompt.length,
+      responseChars: response.content.length,
+      timestampUnixMs: Date.now(),
+      response: response.content,
+      model: this.llm.qualityModel,
+      tokenUsage: response.tokenUsage,
+      previousQueryId: existingQueryId,
+    };
+    await this.queryStore.addQuery(queryContext);
+
+    return response.content;
+  }
+
+  async cleanup(): Promise<void> {
+    this.kb.cleanup();
+  }
+}
+
+// Example usage
+async function main() {
+  const config: DevAssistantConfig = {
+    gitRepoPath: process.argv[2] || process.cwd(),
+    looseFilesPath: join(process.cwd(), "context"),
+    knowledgeDir: join(process.cwd(), "temp", "knowledge"),
+    queryHistoryPath: join(process.cwd(), "temp", "query_history.yaml"),
+  };
+
+  // Initialize LLM client
+  if (!process.env.ANTHROPIC_API_KEY) {
+    throw new Error("ANTHROPIC_API_KEY environment variable is required");
+  }
+  const llm = new ClaudeClient({
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    cheapModel: "claude-3-haiku-20240307",
+    qualityModel: "claude-3-sonnet-20240229",
+  });
+
+  const assistant = await DevelopmentAssistant.create(config, llm);
+
+  try {
+    // Get params from command line
+    const question = process.argv[3] || "What does this codebase do?";
+    const promptPath = process.argv[4] || join(process.cwd(), "prompt.md");
+    const previousQueryId = process.argv[5]; // Optional
+
+    // Execute query
+    const response = await assistant.query(
+      question,
+      promptPath,
+      previousQueryId,
+    );
+    console.log("\nResponse:", response);
+  } finally {
+    await assistant.cleanup();
+  }
+}
+
+if (require.main === module) {
+  main().catch(console.error);
+}
+
+export { DevelopmentAssistant, type DevAssistantConfig };

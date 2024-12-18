@@ -15,7 +15,8 @@
     "test:unit": "mocha --loader=ts-node/esm \"$@\"",
     "test:unit:all": "mocha --loader=ts-node/esm 'src/**/*.test.ts'",
     "test:integration": "node --loader ts-node/esm",
-    "combine-git-dir": "node --loader ts-node/esm src/scripts/combine-git-dir.ts"
+    "combine-git-dir": "node --loader ts-node/esm src/scripts/combine-git-dir.ts",
+    "development-assistant": "node --loader ts-node/esm src/scripts/development-assistant.ts"
   },
   "author": "robert.e.davidson3",
   "license": "UNLICENSED",
