@@ -1,15 +1,15 @@
 CREATE TABLE IF NOT EXISTS DocumentMetadata (
     url TEXT NOT NULL,
     selector TEXT,
-    PRIMARY KEY (url, selector)  -- Changed URL to lowercase url for consistency
+    PRIMARY KEY (url, selector)
 );
 
 CREATE TABLE IF NOT EXISTS Summary (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     summary TEXT NOT NULL,
     model TEXT NOT NULL,
-    prompt_id INTEGER NOT NULL,  -- Changed 'prompt' to 'prompt_id' and type to INTEGER
-    FOREIGN KEY (prompt_id) REFERENCES Prompt(id)  -- Added missing foreign key constraint
+    prompt_id INTEGER NOT NULL,
+    FOREIGN KEY (prompt_id) REFERENCES Prompt(id)
 );
 
 CREATE TABLE IF NOT EXISTS Prompt (
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS HistoryEntry (
     embedding_id INTEGER,
     PRIMARY KEY (document_url, document_selector, timestamp),
     FOREIGN KEY (document_url, document_selector) 
-        REFERENCES DocumentMetadata(url, selector),  -- Changed URL to lowercase url
+        REFERENCES DocumentMetadata(url, selector),
     FOREIGN KEY (summary_id) 
         REFERENCES Summary(id),
     FOREIGN KEY (embedding_id) 

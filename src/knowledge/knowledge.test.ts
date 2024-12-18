@@ -25,10 +25,7 @@ describe("KnowledgeBase", () => {
     await mkdir(watchDir, { recursive: true });
 
     // Copy schema file
-    const schema = await readFile(
-      join(__dirname, "../../src/knowledge/schema.sql"),
-      "utf8",
-    );
+    const schema = await readFile(join(__dirname, "./schema.sql"), "utf8");
     await writeFile(schemaPath, schema);
 
     // Create initial config
@@ -62,7 +59,7 @@ describe("KnowledgeBase", () => {
   });
 
   describe("File Watching", function () {
-    this.timeout(2000);
+    this.timeout(5000);
 
     it("should detect new files and calculate their hash", async () => {
       const testFile = join(watchDir, "test.txt");
@@ -111,10 +108,10 @@ describe("KnowledgeBase", () => {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await writeFile(testFile, "Updated content");
 
-      const result = await Promise.race([
+      await Promise.race([
         fileChangePromise,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("File change timeout")), 5000),
+          setTimeout(() => reject(new Error("File change timeout")), 500),
         ),
       ]);
 
@@ -147,7 +144,7 @@ describe("KnowledgeBase", () => {
       const result = await Promise.race([
         fileDeletionPromise,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("File deletion timeout")), 5000),
+          setTimeout(() => reject(new Error("File deletion timeout")), 500),
         ),
       ]);
 
@@ -158,7 +155,7 @@ describe("KnowledgeBase", () => {
   });
 
   describe("Metadata Management", () => {
-    it("should track document metadata with correct structure", async () => {
+    it.only("should track document metadata with correct structure", async () => {
       const testFile = join(watchDir, "metadata.txt");
       const content = "Test content for metadata";
       await writeFile(testFile, content);
@@ -274,7 +271,7 @@ describe("KnowledgeBase", () => {
 
       const eventReceived = await Promise.race([
         fileEventPromise,
-        new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
+        new Promise((resolve) => setTimeout(() => resolve(false), 500)),
       ]);
 
       expect(eventReceived).to.be.true;

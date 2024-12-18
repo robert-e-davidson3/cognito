@@ -407,11 +407,13 @@ export class Watcher extends EventEmitter {
   add(config: WatchConfig) {
     const watcher = watch(config.path, this.makeChokidarOptions(config))
       .on("all", (event: string, path: string, stats?: Stats) => {
-        if (!stats?.isFile()) {
-          return; // only care about files
-        } else if (event === "unlink") {
+        if (event === "unlink") {
           // deleted
           this.emit("file", { path, hash: null });
+        } else if (!stats?.isFile()) {
+          // only care about files
+          // (deleted files do not stat as files, so this is after the unlink check)
+          return;
         } else {
           // potentially changed or added
           readFile(path)
