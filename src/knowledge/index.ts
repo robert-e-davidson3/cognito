@@ -88,6 +88,10 @@ export class KnowledgeBase {
         );
       },
 
+      watched: () => {
+        return this.config.watch_directories;
+      },
+
       getTrees: async (): Promise<FileNode[]> => {
         return this.fsWatcher?.getTrees() || [];
       },

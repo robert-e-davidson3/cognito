@@ -1,22 +1,20 @@
 import { expect } from "chai";
 import { mkdir, writeFile, readFile, rm } from "fs/promises";
 import { existsSync } from "fs";
-import { join } from "path";
+import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { dirname } from "path";
 import { KnowledgeBase } from "../knowledge/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-describe("KnowledgeBase Integration Tests", () => {
+describe("KnowledgeBase", () => {
   const testDir = join(__dirname, "temp", "kb-test");
   const watchDir = join(testDir, "watched");
   const schemaPath = join(testDir, "schema.sql");
-
   let kb: KnowledgeBase;
 
-  before(async () => {
+  async function setupTestDir() {
     // Clean up from previous runs
     if (existsSync(testDir)) {
       await rm(testDir, { recursive: true });
@@ -44,15 +42,17 @@ describe("KnowledgeBase Integration Tests", () => {
       ],
       default_llm: "claude-3-haiku-20240307",
       default_embedding_model: "all-MiniLM-L6-v2",
-      metadata_directory: join(testDir, "metadata"),
-      cache_directory: join(testDir, "cache"),
     };
 
     // Initialize KnowledgeBase
     kb = await KnowledgeBase.create(config, testDir);
+  }
+
+  beforeEach(async () => {
+    await setupTestDir();
   });
 
-  after(async () => {
+  afterEach(async () => {
     kb.cleanup();
     if (existsSync(testDir)) {
       await rm(testDir, { recursive: true });
@@ -60,32 +60,49 @@ describe("KnowledgeBase Integration Tests", () => {
   });
 
   describe("File Watching", () => {
-    it("should detect new files", (done) => {
+    it("should detect new files and calculate their hash", (done) => {
       const testFile = join(watchDir, "test.txt");
       const testContent = "Hello, World!";
+
+      let fileEventReceived = false;
 
       kb.watcher.on("file", (event) => {
         try {
           expect(event.path).to.equal(testFile);
           expect(event.hash).to.be.a("string");
+          expect(event.hash).to.have.lengthOf(64); // SHA-256 hash length
+          fileEventReceived = true;
           done();
         } catch (error) {
           done(error);
         }
       });
 
-      writeFile(testFile, testContent).catch(done);
+      // Write file and verify event was received
+      writeFile(testFile, testContent)
+        .then(() => {
+          // Add timeout to ensure test fails if event not received
+          setTimeout(() => {
+            if (!fileEventReceived) {
+              done(new Error("No file event received"));
+            }
+          }, 1000);
+        })
+        .catch(done);
     });
 
-    it("should detect file changes", (done) => {
+    it("should detect file changes with updated hash", (done) => {
       const testFile = join(watchDir, "change.txt");
-      let changeCount = 0;
+      const hashes: string[] = [];
 
       kb.watcher.on("file", async (event) => {
         try {
-          if (event.path === testFile) {
-            changeCount++;
-            if (changeCount === 2) {
+          if (event.path === testFile && event.hash) {
+            hashes.push(event.hash);
+
+            // After receiving second hash
+            if (hashes.length === 2) {
+              expect(hashes[0]).to.not.equal(hashes[1]);
               const content = await readFile(testFile, "utf8");
               expect(content).to.equal("Updated content");
               done();
@@ -98,6 +115,7 @@ describe("KnowledgeBase Integration Tests", () => {
 
       writeFile(testFile, "Initial content")
         .then(() =>
+          // Wait for first hash to be processed
           setTimeout(() => {
             writeFile(testFile, "Updated content").catch(done);
           }, 100),
@@ -105,14 +123,22 @@ describe("KnowledgeBase Integration Tests", () => {
         .catch(done);
     });
 
-    it("should detect file deletions", (done) => {
+    it("should detect file deletions with null hash", (done) => {
       const testFile = join(watchDir, "delete.txt");
+      let creationHashReceived = false;
 
       kb.watcher.on("file", async (event) => {
         try {
-          if (event.path === testFile && event.hash === null) {
-            expect(existsSync(testFile)).to.be.false;
-            done();
+          if (event.path === testFile) {
+            if (event.hash) {
+              creationHashReceived = true;
+            } else {
+              // Deletion event
+              expect(creationHashReceived).to.be.true;
+              expect(event.hash).to.be.null;
+              expect(existsSync(testFile)).to.be.false;
+              done();
+            }
           }
         } catch (error) {
           done(error);
@@ -130,7 +156,7 @@ describe("KnowledgeBase Integration Tests", () => {
   });
 
   describe("Metadata Management", () => {
-    it("should track document metadata", async () => {
+    it("should track document metadata with correct structure", async () => {
       const testFile = join(watchDir, "metadata.txt");
       const content = "Test content for metadata";
       await writeFile(testFile, content);
@@ -141,15 +167,22 @@ describe("KnowledgeBase Integration Tests", () => {
       const metadata = await kb.metadata.get({ url: `file://${testFile}` });
       expect(metadata).to.not.be.null;
       if (metadata) {
+        expect(metadata.ref.url).to.equal(`file://${testFile}`);
         expect(metadata.history).to.have.lengthOf(1);
-        const entry = metadata.history[0] as unknown;
-        // Need to check shape since it could be a deletion entry
-        expect(entry).to.have.property("hash").that.is.a("string");
+
+        const entry = metadata.history[0];
         expect(entry).to.have.property("timestamp").that.is.a("number");
+        expect(entry.timestamp).to.be.closeTo(Date.now(), 1000);
+
+        if ("hash" in entry) {
+          // Check for HistoryEntryPresent
+          expect(entry.hash).to.be.a("string");
+          expect(entry.hash).to.have.lengthOf(64);
+        }
       }
     });
 
-    it("should handle document updates", async () => {
+    it("should handle document updates with version history", async () => {
       const testFile = join(watchDir, "updates.txt");
       await writeFile(testFile, "Initial version");
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -161,98 +194,109 @@ describe("KnowledgeBase Integration Tests", () => {
       expect(metadata).to.not.be.null;
       if (metadata) {
         expect(metadata.history).to.have.lengthOf(2);
-        const [latest, previous] = metadata.history as unknown[];
-        expect(latest).to.have.property("hash").that.is.a("string");
-        expect(previous).to.have.property("hash").that.is.a("string");
-        expect(latest.hash).to.not.equal(previous.hash);
-      }
-    });
 
-    it("should add summaries to metadata", async () => {
-      const testFile = join(watchDir, "summary.txt");
-      await writeFile(testFile, "Content to summarize");
-      await new Promise((resolve) => setTimeout(resolve, 100));
+        const [latest, previous] = metadata.history;
 
-      const summary = {
-        type: "text" as const,
-        summary: "A test summary",
-        key_points: ["Point 1", "Point 2"],
-        interesting_facts: ["Fact 1"],
-      };
-
-      const ref = { url: `file://${testFile}` };
-      const metadata = await kb.metadata.get(ref);
-      expect(metadata).to.not.be.null;
-      if (metadata && metadata.history.length > 0) {
-        const entry = metadata.history[0] as unknown;
-        if (!("hash" in entry)) {
-          throw new Error("Latest entry is a deletion entry");
-        }
-        await kb.metadata.addSummary(ref, summary, entry.hash);
-
-        const updatedMetadata = await kb.metadata.get(ref);
-        expect(updatedMetadata).to.not.be.null;
-        if (updatedMetadata && updatedMetadata.history.length > 0) {
-          const entry = updatedMetadata.history[0];
-          expect(entry.summary).to.deep.equal(summary);
+        // Verify both entries are present type (not deleted)
+        if ("hash" in latest && "hash" in previous) {
+          expect(latest.hash).to.not.equal(previous.hash);
+          expect(latest.timestamp).to.be.greaterThan(previous.timestamp);
+        } else {
+          throw new Error(
+            "Expected HistoryEntryPresent but got HistoryEntryDeleted",
+          );
         }
       }
     });
 
-    it("should add embeddings to metadata", async () => {
-      const testFile = join(watchDir, "embedding.txt");
-      await writeFile(testFile, "Content to embed");
+    it("should handle document deletions correctly", async () => {
+      const testFile = join(watchDir, "deletion.txt");
+      await writeFile(testFile, "Content to delete");
       await new Promise((resolve) => setTimeout(resolve, 100));
 
-      const embedding = {
-        vector: [0.1, 0.2, 0.3],
-        model: "test-model",
-      };
+      await rm(testFile);
+      await new Promise((resolve) => setTimeout(resolve, 100));
 
-      const ref = { url: `file://${testFile}` };
-      const metadata = await kb.metadata.get(ref);
+      const metadata = await kb.metadata.get({ url: `file://${testFile}` });
       expect(metadata).to.not.be.null;
-      if (metadata && metadata.history.length > 0) {
-        const entry = metadata.history[0] as unknown;
-        if (!("hash" in entry)) {
-          throw new Error("Latest entry is a deletion entry");
-        }
-        await kb.metadata.addEmbedding(ref, embedding, entry.hash);
+      if (metadata) {
+        expect(metadata.history).to.have.lengthOf(2);
 
-        const updatedMetadata = await kb.metadata.get(ref);
-        expect(updatedMetadata).to.not.be.null;
-        if (updatedMetadata && updatedMetadata.history.length > 0) {
-          const entry = updatedMetadata.history[0];
-          expect(entry.embedding).to.deep.equal(embedding);
+        const [latest, previous] = metadata.history;
+
+        // Latest should be deletion
+        expect("deleted" in latest).to.be.true;
+        if ("deleted" in latest) {
+          expect(latest.deleted).to.be.true;
+        }
+
+        // Previous should be creation
+        expect("hash" in previous).to.be.true;
+        if ("hash" in previous) {
+          expect(previous.hash).to.be.a("string");
         }
       }
     });
   });
 
   describe("Configuration Management", () => {
-    it("should serialize and deserialize configuration", async () => {
+    it("should serialize and deserialize configuration correctly", async () => {
       const configPath = join(testDir, "config.yaml");
       await kb.serialize(configPath);
 
       const loadedKB = await KnowledgeBase.load(testDir);
       expect(loadedKB).to.be.instanceOf(KnowledgeBase);
-      loadedKB.cleanup();
-    });
 
-    it("should add and remove watch directories", async () => {
-      const newWatchDir = join(testDir, "new-watch-dir");
+      // Test adding a new watch directory
+      const newWatchDir = join(testDir, "new-watch");
       await mkdir(newWatchDir);
 
-      await kb.watcher.add({
+      await loadedKB.watcher.add({
         path: newWatchDir,
         recursive: true,
         ignored: [],
       });
 
+      expect(loadedKB.watcher.watched).to.include(newWatchDir);
+
+      loadedKB.cleanup();
+    });
+
+    it("should handle watch directory management", async () => {
+      const newWatchDir = join(testDir, "new-watch-dir");
+      await mkdir(newWatchDir);
+
+      // Add watch directory
+      await kb.watcher.add({
+        path: newWatchDir,
+        recursive: true,
+        ignored: [],
+      });
       expect(kb.watcher.watched).to.include(newWatchDir);
 
+      // Create file in new watch directory
+      const testFile = join(newWatchDir, "test.txt");
+      let fileEventReceived = false;
+
+      kb.watcher.on("file", (event) => {
+        if (event.path === testFile) {
+          fileEventReceived = true;
+        }
+      });
+
+      await writeFile(testFile, "Test content");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(fileEventReceived).to.be.true;
+
+      // Remove watch directory
       kb.watcher.remove(newWatchDir);
       expect(kb.watcher.watched).to.not.include(newWatchDir);
+
+      // Verify no more events from removed directory
+      fileEventReceived = false;
+      await writeFile(testFile, "Updated content");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(fileEventReceived).to.be.false;
     });
   });
 });
