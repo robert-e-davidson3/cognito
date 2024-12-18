@@ -514,17 +514,14 @@ export class Watcher extends EventEmitter {
     if (config.ignored) {
       const ig = ignore.default().add(config.ignored);
       opts.ignored = (val: string): boolean => {
-        // TODO ignore only works on relative paths
-        //      the docs lie and say they'll throw an error - it just hangs forever
-        console.log("MARINA", val);
-        console.log("DIAMANDIOS", ig.ignores("foo"));
-        console.log(
-          "JAAAAAA",
-          ig.ignores(
-            "home/robert/projects/scratchpad/cognito/src/knowledge/temp/kb-test/watched",
-          ),
-        );
-        return ig.ignores(val);
+        try {
+          const relativePath = relative(config.path, val).replace(/\\/g, "/");
+          if (relativePath === "") return false;
+          return ig.ignores(relativePath);
+        } catch (err) {
+          console.warn(`Error checking ignore for ${val}: ${err}`);
+          return false;
+        }
       };
     }
     return opts;

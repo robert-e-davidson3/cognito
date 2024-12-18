@@ -62,7 +62,7 @@ describe("KnowledgeBase", () => {
   });
 
   describe("File Watching", function () {
-    this.timeout(50000);
+    this.timeout(2000);
 
     it.only("should detect new files and calculate their hash", async () => {
       const testFile = join(watchDir, "test.txt");
@@ -83,7 +83,7 @@ describe("KnowledgeBase", () => {
       const event: any = await Promise.race([
         fileEventPromise,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("File event timeout")), 50000),
+          setTimeout(() => reject(new Error("File event timeout")), 2000),
         ),
       ]);
 
