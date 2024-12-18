@@ -154,14 +154,14 @@ describe("KnowledgeBase", () => {
     });
   });
 
-  describe("Metadata Management", () => {
-    it.only("should track document metadata with correct structure", async () => {
+  describe("Metadata Management", function () {
+    this.timeout(5000);
+
+    it("should track document metadata with correct structure", async () => {
       const testFile = join(watchDir, "metadata.txt");
       const content = "Test content for metadata";
       await writeFile(testFile, content);
-
-      // Wait for file to be processed and metadata to be created
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitForWatcher();
 
       const fileUrl = new URL(`file://${testFile}`).href;
       await kb.metadata.set({ url: fileUrl }, "test-hash");
@@ -178,21 +178,25 @@ describe("KnowledgeBase", () => {
 
       // Create initial version
       await writeFile(testFile, "Initial version");
-      await kb.metadata.set({ url: fileUrl }, "hash1");
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitForWatcher();
 
       // Create updated version
       await writeFile(testFile, "Updated version");
-      await kb.metadata.set({ url: fileUrl }, "hash2");
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitForWatcher();
 
       const metadata = await kb.metadata.get({ url: fileUrl });
-      expect(metadata).to.not.be.null;
-      expect(metadata?.history).to.have.lengthOf(2);
+      expect(metadata, "metadata=null").to.not.be.null;
+      expect(metadata?.history, "metadata.history.len=2").to.have.lengthOf(2);
 
       const [latest, previous] = metadata!.history;
-      expect(latest).to.have.property("hash", "hash2");
-      expect(previous).to.have.property("hash", "hash1");
+      expect(latest, "latest.hash").to.have.property(
+        "hash",
+        "b4838d24e118b1944482f4e8e35767fee2184427d3907f16e5ea82cf2ba118b1",
+      );
+      expect(previous, "previous.hash").to.have.property(
+        "hash",
+        "74216ae82364a29a1dba1f65180ed88da32fa5b1f480cb3824498a0e4b4b08c8",
+      );
     });
 
     it("should handle document deletions correctly", async () => {
@@ -201,13 +205,11 @@ describe("KnowledgeBase", () => {
 
       // Create file and metadata
       await writeFile(testFile, "Content to delete");
-      await kb.metadata.set({ url: fileUrl }, "initial-hash");
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitForWatcher();
 
       // Delete file and update metadata
       await rm(testFile);
-      await kb.metadata.set({ url: fileUrl }, null);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitForWatcher();
 
       const metadata = await kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
@@ -215,7 +217,10 @@ describe("KnowledgeBase", () => {
 
       const [latest, previous] = metadata!.history;
       expect(latest).to.have.property("hash", null);
-      expect(previous).to.have.property("hash", "initial-hash");
+      expect(previous).to.have.property(
+        "hash",
+        "b361b052f74109c5ddd4beda717632653624ce59c0c0f593399e536ff02a71c9",
+      );
     });
   });
 
@@ -237,7 +242,7 @@ describe("KnowledgeBase", () => {
         ignored: [],
       });
 
-      const watched = loadedKB.watcher.watched;
+      const watched = loadedKB.watcher.watched().map((w) => w.path);
       expect(watched).to.be.an("array").that.includes(newWatchDir);
 
       loadedKB.cleanup();
@@ -254,7 +259,7 @@ describe("KnowledgeBase", () => {
         ignored: [],
       });
 
-      const watched = kb.watcher.watched;
+      const watched = kb.watcher.watched().map((w) => w.path);
       expect(watched).to.be.an("array").that.includes(newWatchDir);
 
       // Create file in new watch directory
@@ -278,10 +283,14 @@ describe("KnowledgeBase", () => {
 
       // Remove watch directory
       kb.watcher.remove(newWatchDir);
-      const watchedAfterRemoval = kb.watcher.watched;
+      const watchedAfterRemoval = kb.watcher.watched().map((w) => w.path);
       expect(watchedAfterRemoval)
         .to.be.an("array")
         .that.does.not.include(newWatchDir);
     });
   });
 });
+
+async function waitForWatcher(): Promise<void> {
+  return new Promise((resolve) => setTimeout(() => resolve(), 500));
+}

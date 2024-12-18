@@ -124,7 +124,7 @@ export class KnowledgeBase {
           const history_ = this.db
             .prepare(
               `SELECT * FROM HistoryEntry
-            WHERE url = ? AND selector IS ?
+            WHERE document_url = ? AND document_selector IS ?
             ORDER BY timestamp DESC`,
             )
             .all(url, selector) as {
