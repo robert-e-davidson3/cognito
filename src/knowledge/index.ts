@@ -1,32 +1,26 @@
+import Database from "better-sqlite3";
+import ignore from "ignore";
 import { createHash } from "node:crypto";
-import {
-  writeFile,
-  mkdir,
-  readFile,
-  access,
-  readdir,
-  stat,
-} from "node:fs/promises";
-import { join, basename } from "node:path";
+import { writeFile, mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { stringify, parse } from "yaml";
-import { watch } from "chokidar";
+import { watch, FSWatcher, ChokidarOptions } from "chokidar";
+import { Stats } from "node:fs";
+import EventEmitter from "node:events";
 
 export class KnowledgeBase {
-  private fileWatcher;
+  private fsWatcher: Watcher | null = null;
+  private db: Database.Database;
 
   constructor(
     private config: KnowledgeBaseConfig,
     private baseDir: string,
   ) {
-    // Create watcher with default options
-    this.fileWatcher = watch([], {
-      persistent: true,
-      ignoreInitial: false,
-      ignored: [],
-      depth: undefined,
-    });
-
-    this.fileWatcher.on("all", () => this.handleFileChanges());
+    this.db = new Database(this.path.db);
+    if (this.config.watch_directories.length > 0) {
+      this.fsWatcher = new Watcher(this.config.watch_directories);
+      this.fsWatcher.on("file", this.handleFileChange.bind(this));
+    }
   }
 
   static async create(
@@ -34,17 +28,11 @@ export class KnowledgeBase {
     baseDir: string,
   ): Promise<KnowledgeBase> {
     const kb = new KnowledgeBase(config, baseDir);
-    await mkdir(join(baseDir, config.metadata_directory), { recursive: true });
-    await mkdir(join(baseDir, config.cache_directory), { recursive: true });
-
-    // Set up watchers for initial directories
-    for (const watchConfig of config.watch_directories) {
-      // Update watcher options for this path
-      kb.fileWatcher.options.ignored = watchConfig.patterns;
-      kb.fileWatcher.options.depth = watchConfig.recursive ? undefined : 0;
-      kb.fileWatcher.add(watchConfig.path);
-    }
-
+    await mkdir(baseDir, { recursive: true });
+    await mkdir(kb.path.prompts, { recursive: true });
+    await mkdir(kb.path.accesses, { recursive: true });
+    const schema = await readFile(kb.path.schema, "utf8");
+    kb.db.exec(schema);
     return kb;
   }
 
@@ -53,7 +41,7 @@ export class KnowledgeBase {
       const configPath = join(baseDir, "config.yaml");
       const configText = await readFile(configPath, "utf8");
       const config = parse(configText) as KnowledgeBaseConfig;
-      return await KnowledgeBase.create(config, baseDir);
+      return new KnowledgeBase(config, baseDir);
     } catch (error) {
       throw new Error(
         "Failed to load existing knowledge base. If this is a new knowledge base, use create() instead.",
@@ -61,277 +49,216 @@ export class KnowledgeBase {
     }
   }
 
-  private async handleFileChanges() {
-    // Get current watched paths
-    const watchedPaths = this.fileWatcher.getWatched();
-    const processedPaths = new Set<string>();
-
-    // Process each watched path
-    for (const [dir, files] of Object.entries(watchedPaths)) {
-      for (const file of files) {
-        const fullPath = join(dir, file);
-        processedPaths.add(fullPath);
-
-        try {
-          const content = await readFile(fullPath);
-          const hashSha256Hex = createHash("sha256")
-            .update(content)
-            .digest("hex");
-          const fileUrl = `file://${fullPath}`;
-
-          const existing = await this.metadata.get(fileUrl);
-
-          if (!existing) {
-            // New file
-            const stats = await stat(fullPath);
-            await this.metadata.create(
-              fileUrl,
-              {
-                content_type: this.inferContentType(fullPath),
-                created_date: stats.birthtime.toISOString(),
-              },
-              hashSha256Hex,
-            );
-          } else {
-            // Check if content changed
-            const lastEntry = existing.history[0];
-            if (
-              "deleted" in lastEntry ||
-              lastEntry.content_hash !== hashSha256Hex
-            ) {
-              await this.metadata.update(fileUrl, hashSha256Hex);
-            }
-          }
-        } catch (error) {
-          console.error(`Error processing file ${fullPath}:`, error);
-        }
-      }
-    }
-
-    // Handle deletions
-    const metadataDir = join(this.baseDir, this.config.metadata_directory);
-    const metadataFiles = await readdir(metadataDir);
-
-    for (const metadataFile of metadataFiles) {
-      if (!metadataFile.endsWith(".yaml")) continue;
-
-      const metadata = parse(
-        await readFile(join(metadataDir, metadataFile), "utf8"),
-      ) as DocumentMetadata;
-      if (!metadata.document_url.startsWith("file://")) continue;
-
-      const filePath = new URL(metadata.document_url).pathname;
-      if (!processedPaths.has(filePath)) {
-        // File no longer exists, add deletion entry
-        await this.metadata.update(
-          metadata.document_url,
-          "",
-          metadata.portion_selector,
-        );
-      }
-    }
-  }
-
-  private async buildFileTree(
-    dirPath: string,
-    recursive = true,
-  ): Promise<FileNode> {
-    const stats = await stat(dirPath);
-    const name = basename(dirPath);
-
-    if (!stats.isDirectory()) {
-      return { name, path: dirPath, type: "file" };
-    }
-
-    if (!recursive) {
-      const entries = await readdir(dirPath);
-      const children = await Promise.all(
-        entries.map(async (entry) => {
-          const path = join(dirPath, entry);
-          const stats = await stat(path);
-          return {
-            name: entry,
-            path,
-            type: stats.isDirectory()
-              ? ("directory" as const)
-              : ("file" as const),
-          };
-        }),
-      );
-      return { name, path: dirPath, type: "directory", children };
-    }
-
-    const entries = await readdir(dirPath);
-    const children = await Promise.all(
-      entries.map((entry) =>
-        this.buildFileTree(join(dirPath, entry), recursive),
-      ),
-    );
-    return { name, path: dirPath, type: "directory", children };
-  }
-
-  private inferContentType(filepath: string): string {
-    const ext = filepath.split(".").pop()?.toLowerCase();
-    const contentTypes: Record<string, string> = {
-      txt: "text/plain",
-      md: "text/markdown",
-      json: "application/json",
-      yaml: "application/yaml",
-      yml: "application/yaml",
-      js: "application/javascript",
-      ts: "application/typescript",
-      pdf: "application/pdf",
-      doc: "application/msword",
-      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  get path() {
+    return {
+      db: join(this.baseDir, "knowledge.db"),
+      schema: join(this.baseDir, "schema.sql"),
+      prompts: join(this.baseDir, "prompts"),
+      accesses: join(this.baseDir, "accesses"),
     };
+  }
 
-    return contentTypes[ext ?? ""] || "application/octet-stream";
+  private async handleFileChange(file: FileEvent) {
+    const { path, hash } = file;
+    const url = `file://${path}`;
+    // Handles each case: file deleted/not, file changed/not, metadata exists/not.
+    await this.metadata.set({ url }, hash);
   }
 
   async serialize(path: string): Promise<void> {
-    // Update watch_directories from actual watcher state
-    const watched = this.fileWatcher.getWatched();
-    this.config.watch_directories = Object.keys(watched).map((dir) => ({
-      path: dir,
-      patterns: [], // We don't track patterns after initial setup
-      recursive: true, // Default to recursive
-    }));
     await writeFile(path, stringify(this.config), "utf8");
   }
 
   get watcher() {
     return {
-      add: async (
-        dirPath: string,
-        patterns: string[],
-        recursive: boolean,
-      ): Promise<void> => {
-        // Update watcher options first
-        this.fileWatcher.options.ignored = patterns;
-        this.fileWatcher.options.depth = recursive ? undefined : 0;
-        this.fileWatcher.add(dirPath);
+      add: async (config: WatchConfig): Promise<void> => {
+        this.config.watch_directories.push(config);
+        if (this.fsWatcher) {
+          this.fsWatcher.add(config);
+        } else {
+          this.fsWatcher = new Watcher(this.config.watch_directories);
+          this.fsWatcher.on("file", this.handleFileChange.bind(this));
+        }
       },
 
-      remove: (dirPath: string): boolean => {
-        this.fileWatcher.unwatch(dirPath);
-        return true;
+      remove: (dirPath: string) => {
+        this.fsWatcher?.remove(dirPath);
+        this.config.watch_directories = this.config.watch_directories.filter(
+          (config) => config.path !== dirPath,
+        );
       },
 
       // Return tree for UI
-      getTree: async () => {
-        const watched = this.fileWatcher.getWatched();
-        const trees = await Promise.all(
-          Object.keys(watched).map((dir) => this.buildFileTree(dir)),
-        );
-        return trees;
+      getTrees: async () => {
+        // TODO
+        return {} as any;
       },
     };
   }
 
   get metadata() {
     return {
-      get: async (
-        documentUrl: string,
-        portionSelector?: string,
-      ): Promise<DocumentMetadata | null> => {
-        try {
-          const metadataPath = this.getMetadataPath(
-            documentUrl,
-            portionSelector,
-          );
-          const content = await readFile(metadataPath, "utf8");
-          return parse(content) as DocumentMetadata;
-        } catch (error) {
-          return null;
-        }
-      },
-
-      create: async (
-        documentUrl: string,
-        staticMetadata: StaticMetadata,
-        contentHash: string,
-        portionSelector?: string,
-      ): Promise<DocumentMetadata> => {
-        const metadataPath = this.getMetadataPath(documentUrl, portionSelector);
-
-        try {
-          await access(metadataPath);
-          throw new Error(
-            `Metadata already exists for document: ${documentUrl}`,
-          );
-        } catch (error: any) {
-          if (error.code !== "ENOENT") {
-            throw error;
-          }
-        }
-
-        const metadata: DocumentMetadata = {
-          document_url: documentUrl,
-          portion_selector: portionSelector,
-          static_metadata: staticMetadata,
-          history: [
-            {
-              timestamp: new Date().toISOString(),
-              content_hash: contentHash,
-            },
-          ],
-        };
-
-        await writeFile(metadataPath, stringify(metadata), "utf8");
-        return metadata;
-      },
-
-      update: async (
-        documentUrl: string,
-        contentHash: string,
-        portionSelector?: string,
-        llmAnalysis?: LLMAnalysis,
-        embedding?: Embedding,
-      ): Promise<DocumentMetadata> => {
-        const existing = await this.metadata.get(documentUrl, portionSelector);
-        if (!existing) {
-          throw new Error(`No metadata found for document: ${documentUrl}`);
-        }
-
-        const newEntry: HistoryEntry =
-          contentHash === ""
-            ? {
-                timestamp: new Date().toISOString(),
-                deleted: true,
-              }
-            : {
-                timestamp: new Date().toISOString(),
-                content_hash: contentHash,
-                llm_analysis: llmAnalysis,
-                embedding: embedding,
+      // Return the metadata for the document, if it exists.
+      get: async (ref: DocumentRef): Promise<DocumentMetadata | null> => {
+        const url = ref.url;
+        const selector = ref.selector || null;
+        return this.db.transaction(() => {
+          const metadata = this.db
+            .prepare(
+              `SELECT * FROM DocumentMetadata WHERE url = ? AND selector IS ?`,
+            )
+            .get(url, selector) as
+            | undefined
+            | { url: string; selector: string | null };
+          if (!metadata) return null;
+          const history_ = this.db
+            .prepare(
+              `SELECT * FROM HistoryEntry
+            WHERE url = ? AND selector IS ?
+            ORDER BY timestamp DESC`,
+            )
+            .all(url, selector) as {
+            timestamp: number;
+            hash: string;
+            summary_id: number | null;
+            embedding_id: number | null;
+          }[];
+          const history = history_.map((entry) => {
+            const result: HistoryEntry = {
+              timestamp: entry.timestamp,
+              hash: entry.hash,
+            };
+            if (entry.summary_id !== null) {
+              const summary = this.db
+                .prepare(
+                  `SELECT summary,model,prompt FROM Summary WHERE id = ?`,
+                )
+                .get(entry.summary_id) as {
+                summary: string;
+                model: string;
+                prompt: string | Prompt;
               };
+              summary.prompt = this.db
+                .prepare(
+                  `SELECT prompt,source_url,source_hash FROM Prompt WHERE id = ?`,
+                )
+                .get(summary.prompt) as Prompt;
+              result.summary = {
+                summary: summary.summary,
+                model: summary.model,
+                prompt: summary.prompt,
+              };
+            }
+            if (entry.embedding_id !== null) {
+              const embedding = this.db
+                .prepare(`SELECT vector,model FROM Embedding WHERE id = ?`)
+                .get(entry.embedding_id) as { vector: number[]; model: string };
+              result.embedding = embedding;
+            }
+            return result;
+          });
+          return {
+            ref,
+            history,
+          };
+        })();
+      },
 
-        existing.history.unshift(newEntry);
+      // Append to metadata history. Create metadata if it doesn't exist.
+      // Do not append if the hash has no changed, or if the document is still deleted.
+      // If hash is null, the document is considered deleted.
+      // If the metadata does not exist and the document is deleted, do nothing.
+      set: async (ref: DocumentRef, hash: string | null): Promise<void> => {
+        const timestamp = Date.now();
+        const url = ref.url;
+        const selector = ref.selector || null;
 
-        const metadataPath = this.getMetadataPath(documentUrl, portionSelector);
-        await writeFile(metadataPath, stringify(existing), "utf8");
-        return existing;
+        this.db.transaction(() => {
+          const metadataExists =
+            this.db
+              .prepare(
+                `SELECT 1 FROM DocumentMetadata WHERE url = ? AND selector IS ?`,
+              )
+              .get(url, selector) !== undefined;
+
+          // Do not create metadata for previously-unknown, deleted file.
+          if (hash === null && !metadataExists) return;
+
+          // Create metadata when hash is not null.
+          if (!metadataExists) {
+            this.db
+              .prepare(
+                "INSERT INTO DocumentMetadata (url, selector) VALUES (?, ?)",
+              )
+              .run([url, selector]);
+          } else {
+            const latestEntry = this.db
+              .prepare(
+                `
+                SELECT hash FROM HistoryEntry 
+                WHERE document_url = ? AND document_selector IS ? 
+                ORDER BY timestamp DESC LIMIT 1
+            `,
+              )
+              .get(url, selector) as { hash?: string | null };
+            // Do not append if the latest entry is the same.
+            if (latestEntry.hash === hash) return;
+          }
+
+          // Add entry to history
+          this.db
+            .prepare(
+              `INSERT INTO HistoryEntry 
+               (document_url, document_selector, timestamp, hash) 
+               VALUES (?, ?, ?, ?)`,
+            )
+            .run([url, selector, timestamp, hash]);
+        })();
+      },
+
+      // Update metadata by adding its summary.
+      // The hash is to ensure the correct history entry is updated.
+      addSummary: async (ref: DocumentRef, summary: Summary, hash: string) => {
+        const url = ref.url;
+        const selector = ref.selector || null;
+        this.db.transaction(() => {
+          const id = this.db
+            .prepare(`INSERT INTO Summary (summary,model,prompt) VALUES (?)`)
+            .run([summary.summary]).lastInsertRowid;
+          this.db
+            .prepare(
+              `UPDATE HistoryEntry SET summary_id = ? WHERE document_url = ? AND document_selector = ? AND hash = ?`,
+            )
+            .run([id, url, selector, hash]);
+        });
+      },
+
+      // Update metadata by adding its embedding.
+      // The hash is to ensure the correct history entry is updated.
+      addEmbedding: async (
+        ref: DocumentRef,
+        embedding: Embedding,
+        hash: string,
+      ) => {
+        const url = ref.url;
+        const selector = ref.selector || null;
+        this.db.transaction(() => {
+          const id = this.db
+            .prepare(`INSERT INTO Embedding (vector,model) VALUES (?)`)
+            .run([embedding.vector, embedding.model]).lastInsertRowid;
+          this.db
+            .prepare(
+              `UPDATE HistoryEntry SET embedding_id = ? WHERE document_url = ? AND document_selector = ? AND hash = ?`,
+            )
+            .run([id, url, selector, hash]);
+        });
       },
     };
   }
 
   cleanup() {
-    this.fileWatcher.close();
-  }
-
-  private getMetadataPath(
-    documentUrl: string,
-    portionSelector?: string,
-  ): string {
-    const urlSafe = encodeURIComponent(documentUrl).replace(/%/g, "_");
-    const selectorPart = portionSelector
-      ? `_${encodeURIComponent(portionSelector).replace(/%/g, "_")}`
-      : "";
-    return join(
-      this.baseDir,
-      this.config.metadata_directory,
-      `${urlSafe}${selectorPart}.yaml`,
-    );
+    this.fsWatcher?.close();
+    this.db.close();
   }
 }
 
@@ -350,44 +277,181 @@ export interface KnowledgeBaseConfig {
   cache_directory: string;
 }
 
-export type WatchConfig = {
-  path: string;
-  patterns: string[];
-  recursive: boolean;
-};
+// Typescript representation of the metadata store.
+// Serialized as sqlite and YAML files.
+export interface MetadataStore {
+  config: KnowledgeBaseConfig;
+  metadata: Map<string, DocumentMetadata>;
+  // Prompts are stored on-disk as YAML files with internal versioning.
+  prompts: Map<string, Prompt>;
+  // Access info is stored on-disk as YAML files.
+  // Intended to be encrypted and otherwise access-restricted due to sensitive contents.
+  accesses: Map<string, Access>;
+}
+
+// Encoding of DocumentRef's url and selector, if present.
+export type MetadataFilename = string;
 
 export interface DocumentMetadata {
-  document_url: string;
-  portion_selector?: string;
-  static_metadata: StaticMetadata;
+  ref: DocumentRef;
+  // Metadata for each version of the document.
+  // The first entry is the most recent.
   history: HistoryEntry[];
 }
 
-export type HistoryEntry =
-  | {
-      timestamp: string;
-      content_hash: string;
-      llm_analysis?: LLMAnalysis;
-      embedding?: Embedding;
-    }
-  | {
-      timestamp: string;
-      deleted: true;
-    };
-
-export interface StaticMetadata {
-  auth_info_url?: string;
-  content_type: string;
-  created_date: string;
+export interface DocumentRef {
+  // URL of the document.
+  // Doesn't need to be local.
+  // Can include # and such.
+  url: string;
+  // Optional selector for a portion of the document.
+  // Useful when the # and such for the URL are misused by the server.
+  selector?: string;
+  // Authentication info or anything else useful for fetching the document.
+  access?: string;
 }
 
-export interface LLMAnalysis {
-  summary_url: string;
-  llm_id: string;
-  prompt_url: string;
+export type HistoryEntry = HistoryEntryPresent | HistoryEntryDeleted;
+export interface HistoryEntryPresent {
+  timestamp: number; // when this entry was added
+  hash: string; // hash of the content
+  summary?: Summary; // LLM summary of the content
+  embedding?: Embedding; // base64 encoded embedding of the content
+}
+export interface HistoryEntryDeleted {
+  deleted: true; // indicates this entry is a deletion
+  timestamp: string; // when this entry was added
+}
+export function isHistoryEntryDeleted(
+  entry: HistoryEntry,
+): entry is HistoryEntryDeleted {
+  return (entry as any).deleted !== undefined;
+}
+export function isHistoryEntryPresent(
+  entry: HistoryEntry,
+): entry is HistoryEntryPresent {
+  return !isHistoryEntryDeleted(entry);
 }
 
+// Analysis of a document (or portion thereof) using an LLM.
+export interface Summary {
+  summary: string;
+  model: string; // ex: "claude-3-haiku-20240307""
+  prompt: Prompt;
+}
+
+export interface Prompt {
+  prompt: string;
+  source_url: string;
+  source_hash: string;
+}
+
+// Embedding YAML
+// Embedding used for similarity analysis of documents.
 export interface Embedding {
-  vector_url: string;
-  model: string;
+  model: string; // ex: "claude-3-haiku-20240307"
+  vector: number[];
+}
+
+export type Access = NoAuthNeeded | BasicAuthAccess | OAuthAccess;
+
+export interface NoAuthNeeded {
+  kind: "none";
+}
+
+export interface OAuthAccess {
+  kind: "oauth";
+  accessToken: string;
+  tokenType: string;
+  expiresIn?: number;
+  refreshToken?: string;
+}
+
+export interface BasicAuthAccess {
+  kind: "basic_auth";
+  username: string;
+  password: string;
+}
+
+// Emits events when watched files change.
+// Also emits events when beginning to watch.
+// Filters out events for files that match gitignore patterns.
+// Only recurses to sub-directories when asked to.
+// Emits event with path and hash of file.
+// Recommended not to watch the same directory multiple times.
+export class Watcher extends EventEmitter {
+  private watchers = new Map<string, FSWatcher>();
+
+  constructor(watched: WatchConfig[]) {
+    super();
+    for (const config of watched) {
+      this.add(config);
+    }
+  }
+
+  add(config: WatchConfig) {
+    const watcher = watch(config.path, this.makeChokidarOptions(config));
+    // The ChokidarOptions.ignored ensures these events are only of files.
+    watcher.on("all", (event: string, path: string) => {
+      if (event === "error") {
+        throw new Error(`Watcher error: ${path}`); // "path" is really an error
+      } else if (event === "unlink") {
+        // deleted
+        this.emit("file", { path, hash: null });
+      } else {
+        // potentially changed or added
+        readFile(path)
+          .then((content: Buffer) => {
+            const hash = createHash("sha256").update(content).digest("hex");
+            const event: FileEvent = { path, hash };
+            this.emit("file", event);
+          })
+          .catch((err: Error) => {
+            // If the file is deleted while we're reading it, we get an error.
+            console.warn(`Error hashing file: ${path}`, err.message);
+          });
+      }
+    });
+    this.watchers.set(config.path, watcher);
+  }
+
+  remove(path: string) {
+    this.watchers.get(path)?.close();
+    this.watchers.delete(path);
+  }
+
+  close() {
+    for (const watcher of this.watchers.values()) {
+      watcher.close();
+    }
+    this.watchers.clear();
+  }
+
+  private makeChokidarOptions(config: WatchConfig): ChokidarOptions {
+    const opts: ChokidarOptions = {};
+    if (!config.recursive) {
+      opts.depth = 0; // TODO verify this should be 0 and not 1
+    }
+    if (config.ignored) {
+      const ig = ignore.default().add(config.ignored);
+      opts.ignored = (val: string, stats?: Stats): boolean => {
+        if (!stats?.isFile) return false;
+        stats = stats as Stats;
+        if (ig.ignores(val)) return false;
+        return true;
+      };
+    }
+    return opts;
+  }
+}
+
+export interface WatchConfig {
+  path: string; // absolute local path
+  ignored?: string[]; // gitignore patterns
+  recursive: boolean; // whether to watch subdirectories
+}
+
+export interface FileEvent {
+  path: string;
+  hash: string | null; // null when deleted
 }

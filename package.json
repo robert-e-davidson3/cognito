@@ -21,8 +21,10 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.1",
+    "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
     "@xenova/transformers": "^2.15.1",
+    "better-sqlite3": "^11.7.0",
     "chokidar": "^4.0.1",
     "dedent": "^1.5.3",
     "dotenv": "^16.4.5",
