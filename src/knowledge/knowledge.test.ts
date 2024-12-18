@@ -10,7 +10,7 @@ const __dirname = dirname(__filename);
 
 describe("KnowledgeBase", () => {
   const testDir = join(__dirname, "temp", "kb-test");
-  const watchDir = join(testDir, "watched");
+  const watchDir = join(testDir, "watched/");
   const schemaPath = join(testDir, "schema.sql");
   let kb: KnowledgeBase;
 
@@ -64,7 +64,7 @@ describe("KnowledgeBase", () => {
   describe("File Watching", function () {
     this.timeout(2000);
 
-    it.only("should detect new files and calculate their hash", async () => {
+    it("should detect new files and calculate their hash", async () => {
       const testFile = join(watchDir, "test.txt");
       const testContent = "Hello, World!";
 
@@ -83,7 +83,7 @@ describe("KnowledgeBase", () => {
       const event: any = await Promise.race([
         fileEventPromise,
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("File event timeout")), 2000),
+          setTimeout(() => reject(new Error("File event timeout")), 500),
         ),
       ]);
 

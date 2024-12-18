@@ -405,37 +405,30 @@ export class Watcher extends EventEmitter {
   }
 
   add(config: WatchConfig) {
-    console.log("MARINA", "Watcher.add", config.path);
-    const watcher = watch(config.path, this.makeChokidarOptions(config)).on(
-      "ready",
-      () => {
-        console.log("MARINA", "watcher ready!");
-      },
-    );
-    watcher.on("all", (event: string, path: string, stats?: Stats) => {
-      console.log("MARINA", "Watcher.add.on(all)", event, path);
-      if (!stats?.isFile()) {
-        return; // only care about files
-      } else if (event === "unlink") {
-        // deleted
-        this.emit("file", { path, hash: null });
-      } else {
-        // potentially changed or added
-        readFile(path)
-          .then((content: Buffer) => {
-            const hash = createHash("sha256").update(content).digest("hex");
-            const event: FileEvent = { path, hash };
-            this.emit("file", event);
-          })
-          .catch((err: Error) => {
-            // If the file is deleted while we're reading it, we get an error.
-            console.warn(`Error hashing file: ${path}`, err.message);
-          });
-      }
-    });
-    watcher.on("error", (error: Error) => {
-      throw new Error(`Watcher error for ${config.path}: ${error}`);
-    });
+    const watcher = watch(config.path, this.makeChokidarOptions(config))
+      .on("all", (event: string, path: string, stats?: Stats) => {
+        if (!stats?.isFile()) {
+          return; // only care about files
+        } else if (event === "unlink") {
+          // deleted
+          this.emit("file", { path, hash: null });
+        } else {
+          // potentially changed or added
+          readFile(path)
+            .then((content: Buffer) => {
+              const hash = createHash("sha256").update(content).digest("hex");
+              const event: FileEvent = { path, hash };
+              this.emit("file", event);
+            })
+            .catch((err: Error) => {
+              // If the file is deleted while we're reading it, we get an error.
+              console.warn(`Error hashing file: ${path}`, err.message);
+            });
+        }
+      })
+      .on("error", (error: Error) => {
+        throw new Error(`Watcher error for ${config.path}: ${error}`);
+      });
     this.watchers.set(config.path, { watcher, config });
   }
 
@@ -507,7 +500,13 @@ export class Watcher extends EventEmitter {
   }
 
   private makeChokidarOptions(config: WatchConfig): ChokidarOptions {
-    const opts: ChokidarOptions = { persistent: true, awaitWriteFinish: true };
+    const opts: ChokidarOptions = {
+      persistent: true,
+      awaitWriteFinish: {
+        stabilityThreshold: 300,
+        pollInterval: 100,
+      },
+    };
     if (!config.recursive) {
       opts.depth = 0; // TODO verify this should be 0 and not 1
     }
