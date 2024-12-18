@@ -1,8 +1,8 @@
 import Database from "better-sqlite3";
 import ignore from "ignore";
 import { createHash } from "node:crypto";
-import { writeFile, mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { writeFile, mkdir, readFile, readdir } from "node:fs/promises";
+import { basename, join, relative } from "node:path";
 import { stringify, parse } from "yaml";
 import { watch, FSWatcher, ChokidarOptions } from "chokidar";
 import { Stats } from "node:fs";
@@ -86,12 +86,6 @@ export class KnowledgeBase {
         this.config.watch_directories = this.config.watch_directories.filter(
           (config) => config.path !== dirPath,
         );
-      },
-
-      // Return tree for UI
-      getTrees: async () => {
-        // TODO
-        return {} as any;
       },
     };
   }
@@ -380,13 +374,20 @@ export interface BasicAuthAccess {
 // Emits event with path and hash of file.
 // Recommended not to watch the same directory multiple times.
 export class Watcher extends EventEmitter {
-  private watchers = new Map<string, FSWatcher>();
+  private watchers = new Map<
+    string,
+    { watcher: FSWatcher; config: WatchConfig }
+  >();
 
   constructor(watched: WatchConfig[]) {
     super();
     for (const config of watched) {
       this.add(config);
     }
+  }
+
+  get watched(): string[] {
+    return Array.from(this.watchers.keys());
   }
 
   add(config: WatchConfig) {
@@ -412,19 +413,74 @@ export class Watcher extends EventEmitter {
           });
       }
     });
-    this.watchers.set(config.path, watcher);
+    this.watchers.set(config.path, { watcher, config });
   }
 
   remove(path: string) {
-    this.watchers.get(path)?.close();
+    this.watchers.get(path)?.watcher.close();
     this.watchers.delete(path);
   }
 
   close() {
     for (const watcher of this.watchers.values()) {
-      watcher.close();
+      watcher.watcher.close();
     }
     this.watchers.clear();
+  }
+
+  async getTrees(): Promise<FileNode[]> {
+    return Promise.all(
+      Array.from(this.watchers.keys()).map(async (path: string) => {
+        return this.getTree(path);
+      }),
+    );
+  }
+
+  async getTree(path: string): Promise<FileNode> {
+    const watcher = this.watchers.get(path);
+    if (!watcher) {
+      throw new Error(`Path not being watched: ${path}`);
+    }
+    const { config } = watcher;
+    const ig = ignore.default().add(config.ignored || []);
+
+    async function scan(currentPath: string): Promise<FileNode> {
+      const name = basename(currentPath);
+      const entries = await readdir(currentPath, { withFileTypes: true });
+      const children: FileNode[] = [];
+
+      for (const entry of entries) {
+        const fullPath = join(currentPath, entry.name);
+        const relativePath = relative(path, fullPath);
+        const normalizedPath = relativePath.replace(/\\/g, "/");
+
+        if (entry.isDirectory()) {
+          if (!ig.ignores(normalizedPath + "/")) {
+            const node = await scan(fullPath);
+            if (node.children && node.children.length > 0) {
+              children.push(node);
+            }
+          }
+        } else {
+          if (!ig.ignores(normalizedPath)) {
+            children.push({
+              name: entry.name,
+              path: fullPath,
+              type: "file",
+            });
+          }
+        }
+      }
+
+      return {
+        name,
+        path: currentPath,
+        type: "directory",
+        children: children.length > 0 ? children : undefined,
+      };
+    }
+
+    return scan(path);
   }
 
   private makeChokidarOptions(config: WatchConfig): ChokidarOptions {
