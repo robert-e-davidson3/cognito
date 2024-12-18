@@ -173,11 +173,13 @@ async function main() {
     console.warn("Could not load .env file:", envResult.error);
   }
 
+  const myBase = "/home/robert/ai";
+  const looseFilesPath = join(myBase, "docs");
   const config: DevAssistantConfig = {
     gitRepoPath: process.argv[2] || process.cwd(),
-    looseFilesPath: join(process.cwd(), "context"),
-    knowledgeDir: join(process.cwd(), "temp", "knowledge"),
-    queryHistoryPath: join(process.cwd(), "temp", "query_history.yaml"),
+    looseFilesPath,
+    knowledgeDir: join(myBase, "knowledge"),
+    queryHistoryPath: join(myBase, "query_history.yaml"),
   };
 
   // Initialize LLM client
@@ -195,7 +197,8 @@ async function main() {
   try {
     // Get params from command line
     const question = process.argv[3] || "What does this codebase do?";
-    const promptPath = process.argv[4] || join(process.cwd(), "prompt.md");
+    const promptPath =
+      process.argv[4] || join(looseFilesPath, "cognito-default-prompt.txt");
     const previousQueryId = process.argv[5]; // Optional
 
     // Execute query
