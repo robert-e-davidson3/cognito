@@ -405,11 +405,17 @@ export class Watcher extends EventEmitter {
   }
 
   add(config: WatchConfig) {
-    const watcher = watch(config.path, this.makeChokidarOptions(config));
-    // The ChokidarOptions.ignored ensures these events are only of files.
-    watcher.on("all", (event: string, path: string) => {
-      if (event === "error") {
-        throw new Error(`Watcher error: ${path}`); // "path" is really an error
+    console.log("MARINA", "Watcher.add", config.path);
+    const watcher = watch(config.path, this.makeChokidarOptions(config)).on(
+      "ready",
+      () => {
+        console.log("MARINA", "watcher ready!");
+      },
+    );
+    watcher.on("all", (event: string, path: string, stats?: Stats) => {
+      console.log("MARINA", "Watcher.add.on(all)", event, path);
+      if (!stats?.isFile()) {
+        return; // only care about files
       } else if (event === "unlink") {
         // deleted
         this.emit("file", { path, hash: null });
@@ -426,6 +432,9 @@ export class Watcher extends EventEmitter {
             console.warn(`Error hashing file: ${path}`, err.message);
           });
       }
+    });
+    watcher.on("error", (error: Error) => {
+      throw new Error(`Watcher error for ${config.path}: ${error}`);
     });
     this.watchers.set(config.path, { watcher, config });
   }
@@ -498,17 +507,24 @@ export class Watcher extends EventEmitter {
   }
 
   private makeChokidarOptions(config: WatchConfig): ChokidarOptions {
-    const opts: ChokidarOptions = {};
+    const opts: ChokidarOptions = { persistent: true, awaitWriteFinish: true };
     if (!config.recursive) {
       opts.depth = 0; // TODO verify this should be 0 and not 1
     }
     if (config.ignored) {
       const ig = ignore.default().add(config.ignored);
-      opts.ignored = (val: string, stats?: Stats): boolean => {
-        if (!stats?.isFile) return false;
-        stats = stats as Stats;
-        if (ig.ignores(val)) return false;
-        return true;
+      opts.ignored = (val: string): boolean => {
+        // TODO ignore only works on relative paths
+        //      the docs lie and say they'll throw an error - it just hangs forever
+        console.log("MARINA", val);
+        console.log("DIAMANDIOS", ig.ignores("foo"));
+        console.log(
+          "JAAAAAA",
+          ig.ignores(
+            "home/robert/projects/scratchpad/cognito/src/knowledge/temp/kb-test/watched",
+          ),
+        );
+        return ig.ignores(val);
       };
     }
     return opts;
