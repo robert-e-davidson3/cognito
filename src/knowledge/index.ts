@@ -285,6 +285,19 @@ export type FileNode = {
   children?: FileNode[];
 };
 
+export function flattenFileNode(fileNode: FileNode): FileNode[] {
+  const result: FileNode[] = [];
+  const stack: FileNode[] = [fileNode];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    result.push(node);
+    if (node.children) {
+      stack.push(...node.children);
+    }
+  }
+  return result;
+}
+
 export interface KnowledgeBaseConfig {
   watch_directories: WatchConfig[];
   default_llm: string;

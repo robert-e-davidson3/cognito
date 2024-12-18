@@ -1,7 +1,11 @@
 import { join } from "path";
 import { readFile } from "fs/promises";
 import { config as loadEnv } from "dotenv";
-import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
+import {
+  flattenFileNode,
+  KnowledgeBase,
+  KnowledgeBaseConfig,
+} from "../knowledge/index.js";
 import { QueryStore } from "../query-store.js";
 import type { LLMClient } from "../llm-client.js";
 import { ClaudeClient } from "../llm-client.js";
@@ -108,8 +112,10 @@ class DevelopmentAssistant {
     // Add code context
     prompt += "Relevant Code Files:\n";
     for (const file of contextFiles) {
-      prompt += `${file}\n\n`;
+      const content = await readFile(file, "utf8");
+      prompt += `${file}:\n\n${content}\n`;
     }
+    prompt += "\n\n";
 
     // Add the actual question
     prompt += `Question: ${question}`;
@@ -135,7 +141,9 @@ class DevelopmentAssistant {
     // Get context files
     const contextFiles = baseContext
       ? baseContext.includedRefs.map((ref) => ref.path)
-      : (await this.kb.watcher.getTrees()).map((tree) => tree.path);
+      : flatten((await this.kb.watcher.getTrees()).map(flattenFileNode))
+          .filter((n) => n.type === "file")
+          .map((n) => n.path);
 
     // Build and send prompt
     const prompt = await this.buildPrompt(question, contextFiles, promptPath);
@@ -162,6 +170,13 @@ class DevelopmentAssistant {
   async cleanup(): Promise<void> {
     this.kb.cleanup();
   }
+}
+
+export function flatten<T>(a: T[][]): T[] {
+  return a.reduce((prev, curr) => {
+    curr.forEach((c) => prev.push(c));
+    return prev;
+  }, []);
 }
 
 // Run script if called directly
