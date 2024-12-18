@@ -2,11 +2,17 @@ import Database from "better-sqlite3";
 import ignore from "ignore";
 import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile, readdir } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { stringify, parse } from "yaml";
 import { watch, FSWatcher, ChokidarOptions } from "chokidar";
 import { Stats } from "node:fs";
 import EventEmitter from "node:events";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const SCHEMA_PATH = join(__dirname, "schema.sql");
 
 export class KnowledgeBase {
   private fsWatcher: Watcher | null = null;
@@ -27,11 +33,11 @@ export class KnowledgeBase {
     config: KnowledgeBaseConfig,
     baseDir: string,
   ): Promise<KnowledgeBase> {
-    const kb = new KnowledgeBase(config, baseDir);
     await mkdir(baseDir, { recursive: true });
+    const kb = new KnowledgeBase(config, baseDir);
     await mkdir(kb.path.prompts, { recursive: true });
     await mkdir(kb.path.accesses, { recursive: true });
-    const schema = await readFile(kb.path.schema, "utf8");
+    const schema = await readFile(SCHEMA_PATH, "utf8");
     kb.db.exec(schema);
     return kb;
   }

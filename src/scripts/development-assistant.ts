@@ -1,5 +1,6 @@
 import { join } from "path";
 import { readFile } from "fs/promises";
+import { config as loadEnv } from "dotenv";
 import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
 import { QueryStore } from "../query-store.js";
 import type { LLMClient } from "../llm-client.js";
@@ -163,8 +164,15 @@ class DevelopmentAssistant {
   }
 }
 
-// Example usage
+// Run script if called directly
 async function main() {
+  // Load environment variables
+  const envResult = loadEnv();
+
+  if (envResult.error) {
+    console.warn("Could not load .env file:", envResult.error);
+  }
+
   const config: DevAssistantConfig = {
     gitRepoPath: process.argv[2] || process.cwd(),
     looseFilesPath: join(process.cwd(), "context"),
@@ -202,8 +210,12 @@ async function main() {
   }
 }
 
-if (require.main === module) {
-  main().catch(console.error);
+// Execute main function if file is run directly
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error) => {
+    console.error("Error:", error);
+    process.exit(1);
+  });
 }
 
 export { DevelopmentAssistant, type DevAssistantConfig };
