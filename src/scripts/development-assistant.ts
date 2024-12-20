@@ -100,6 +100,7 @@ class DevelopmentAssistant {
     question: string,
     contextFiles: string[],
     promptPath: string,
+    includeAllFiles: boolean,
   ): Promise<string> {
     let prompt = "";
 
@@ -113,9 +114,19 @@ class DevelopmentAssistant {
 
     // Add code context
     prompt += "Relevant Code Files:\n";
-    for (const file of contextFiles) {
-      const content = await readFile(file, "utf8");
-      prompt += `${file}:\n\n${content}\n`;
+    if (includeAllFiles) {
+      // Include all files
+      const allFiles = this.getAllFilePaths(await this.kb.watcher.getTrees());
+      for (const file of allFiles) {
+        const content = await readFile(file.path, "utf8");
+        prompt += `${file.path}:\n\n${content}\n`;
+      }
+    } else {
+      // Include only selected files
+      for (const file of contextFiles) {
+        const content = await readFile(file, "utf8");
+        prompt += `${file}:\n\n${content}\n`;
+      }
     }
     prompt += "\n\n";
 
@@ -134,6 +145,7 @@ class DevelopmentAssistant {
   async query(
     question: string,
     promptPath: string,
+    includeAllFiles: boolean,
     existingQueryId?: string,
   ): Promise<string> {
     // If continuing from existing query, load its context
@@ -150,7 +162,15 @@ class DevelopmentAssistant {
     const allFiles = this.getAllFilePaths(await this.kb.watcher.getTrees());
 
     // Use cheap LLM to select relevant files
-    const selection = await selectRelevantFiles(this.llm, allFiles, question);
+    let selection;
+    if (includeAllFiles) {
+      selection = {
+        reasoning: "Including all files",
+        files: allFiles.map((f) => f.path),
+      };
+    } else {
+      selection = await selectRelevantFiles(this.llm, allFiles, question);
+    }
     console.log("\nFile Selection Reasoning:", selection.reasoning);
     console.log("Selected Files:", selection.files);
 
@@ -159,6 +179,7 @@ class DevelopmentAssistant {
       question,
       selection.files,
       promptPath,
+      includeAllFiles,
     );
     const response = await this.llm.qualityQuery(prompt);
 
@@ -212,6 +233,7 @@ async function main() {
   let question = "What does this codebase do?";
   let promptPath = join(looseFilesPath, "cognito-default-prompt.txt");
   let previousQueryId: string | null = null;
+  let includeAllFiles = false;
 
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -226,6 +248,9 @@ async function main() {
         break;
       case "--previous":
         previousQueryId = args[++i];
+        break;
+      case "--all-files":
+        includeAllFiles = true;
         break;
       default:
         console.error(`Invalid argument: ${args[i]}`);
@@ -258,6 +283,7 @@ async function main() {
     const response = await assistant.query(
       question,
       promptPath,
+      includeAllFiles,
       previousQueryId || undefined,
     );
     console.log("\nResponse:", response);
@@ -280,6 +306,9 @@ function printUsage() {
   );
   console.log(
     "  --previous <query-id>     ID of a previous query to continue from (optional)",
+  );
+  console.log(
+    "  --all-files               Include all files in the prompt (default: false)",
   );
 }
 
