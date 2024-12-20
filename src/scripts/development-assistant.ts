@@ -194,7 +194,6 @@ export function flatten<T>(a: T[][]): T[] {
     return prev;
   }, []);
 }
-
 // Run script if called directly
 async function main() {
   // Load environment variables
@@ -206,8 +205,37 @@ async function main() {
 
   const myBase = "/home/robert/ai";
   const looseFilesPath = join(myBase, "docs");
+
+  // Parse command line arguments
+  const args = process.argv.slice(2);
+  let gitRepoPath = process.cwd();
+  let question = "What does this codebase do?";
+  let promptPath = join(looseFilesPath, "cognito-default-prompt.txt");
+  let previousQueryId: string | null = null;
+
+  for (let i = 0; i < args.length; i++) {
+    switch (args[i]) {
+      case "--repo":
+        gitRepoPath = args[++i];
+        break;
+      case "--question":
+        question = args[++i];
+        break;
+      case "--prompt":
+        promptPath = args[++i];
+        break;
+      case "--previous":
+        previousQueryId = args[++i];
+        break;
+      default:
+        console.error(`Invalid argument: ${args[i]}`);
+        printUsage();
+        return;
+    }
+  }
+
   const config: DevAssistantConfig = {
-    gitRepoPath: process.argv[2] || process.cwd(),
+    gitRepoPath,
     looseFilesPath,
     knowledgeDir: join(myBase, "knowledge"),
     queryHistoryPath: join(myBase, "query_history.yaml"),
@@ -226,22 +254,33 @@ async function main() {
   const assistant = await DevelopmentAssistant.create(config, llm);
 
   try {
-    // Get params from command line
-    const question = process.argv[3] || "What does this codebase do?";
-    const promptPath =
-      process.argv[4] || join(looseFilesPath, "cognito-default-prompt.txt");
-    const previousQueryId = process.argv[5]; // Optional
-
     // Execute query
     const response = await assistant.query(
       question,
       promptPath,
-      previousQueryId,
+      previousQueryId || undefined,
     );
     console.log("\nResponse:", response);
   } finally {
     await assistant.cleanup();
   }
+}
+
+function printUsage() {
+  console.log("Usage: development-assistant [options]");
+  console.log("Options:");
+  console.log(
+    "  --repo <path>             Path to the Git repository (default: current directory)",
+  );
+  console.log(
+    "  --question <text>         The question to ask (default: 'What does this codebase do?')",
+  );
+  console.log(
+    "  --prompt <path>           Path to the prompt file (default: ./docs/cognito-default-prompt.txt)",
+  );
+  console.log(
+    "  --previous <query-id>     ID of a previous query to continue from (optional)",
+  );
 }
 
 // Execute main function if file is run directly
