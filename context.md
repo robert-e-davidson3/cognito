@@ -390,3 +390,13 @@ Ideas Discussed:
    - Standard task duration assessment
    - Justifiable time allocation
    - Historical data learning
+
+# Ideas
+
+- Back-and-forth between LLMs to:
+    - compete / antagonize to check quality or
+    - use different amounts of info and different quality LLMs
+        - specifically I imagine giving haiku a prompt and files,
+          plus possibly metadata (overall, files, dirs, etc),
+          then having it tell me which files likely are most useful.
+          then giving those files to the quality LLM
