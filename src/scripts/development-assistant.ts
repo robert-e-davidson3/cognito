@@ -5,10 +5,12 @@ import {
   flattenFileNode,
   KnowledgeBase,
   KnowledgeBaseConfig,
+  type FileNode,
 } from "../knowledge/index.js";
 import { QueryStore } from "../query-store.js";
 import type { LLMClient } from "../llm-client.js";
 import { ClaudeClient } from "../llm-client.js";
+import { selectRelevantFiles } from "../file-selector.js";
 
 interface DevAssistantConfig {
   gitRepoPath: string;
@@ -123,6 +125,12 @@ class DevelopmentAssistant {
     return prompt;
   }
 
+  private getAllFilePaths(nodes: FileNode[]): { path: string; name: string }[] {
+    return flatten(nodes.map(flattenFileNode))
+      .filter((n) => n.type === "file")
+      .map((n) => ({ path: n.path, name: n.name }));
+  }
+
   async query(
     question: string,
     promptPath: string,
@@ -138,22 +146,30 @@ class DevelopmentAssistant {
       }
     }
 
-    // Get context files
-    const contextFiles = baseContext
-      ? baseContext.includedRefs.map((ref) => ref.path)
-      : flatten((await this.kb.watcher.getTrees()).map(flattenFileNode))
-          .filter((n) => n.type === "file")
-          .map((n) => n.path);
+    // Get all available files
+    const allFiles = this.getAllFilePaths(await this.kb.watcher.getTrees());
+
+    // Use cheap LLM to select relevant files
+    const selection = await selectRelevantFiles(this.llm, allFiles, question);
+    console.log("\nFile Selection Reasoning:", selection.reasoning);
+    console.log("Selected Files:", selection.files);
 
     // Build and send prompt
-    const prompt = await this.buildPrompt(question, contextFiles, promptPath);
+    const prompt = await this.buildPrompt(
+      question,
+      selection.files,
+      promptPath,
+    );
     const response = await this.llm.qualityQuery(prompt);
 
     // Record query for future reference
     const queryContext = {
       id: `query_${Date.now()}`,
       question,
-      includedRefs: contextFiles.map((path) => ({ path, hashSha256Hex: "" })),
+      includedRefs: selection.files.map((path) => ({
+        path,
+        hashSha256Hex: "",
+      })),
       totalInputChars: prompt.length,
       responseChars: response.content.length,
       timestampUnixMs: Date.now(),
