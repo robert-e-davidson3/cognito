@@ -218,6 +218,7 @@ export async function recordQuery(
   tokenUsage: TokenUsage,
 ): Promise<void> {
   const queryContext: QueryContext = {
+    id: `query_${Date.now()}`,
     question,
     includedRefs: docs.map((d) => d.ref),
     totalInputChars:
