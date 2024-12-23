@@ -1,4 +1,8 @@
-export type DocumentRef = FullRef | ExcerptRef | HeadRef | VersionRef;
+export type DocumentRef =
+  | (FullRef & HeadRef)
+  | (FullRef & VersionRef)
+  | (ExcerptRef & HeadRef)
+  | (ExcerptRef & VersionRef);
 
 export interface FullRef extends CommonRef {
   selector: never | undefined;

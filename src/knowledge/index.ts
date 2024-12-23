@@ -1,10 +1,11 @@
-import Database from "better-sqlite3";
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jsonify, parseJsonResponse } from "../summarize/common.js";
 import { Watcher, WatchConfig, FileEvent, FileNode } from "./watcher.js";
-import { DocumentRef, Version } from "./version.js";
+import { DocumentRef } from "./version.js";
+import { DatabaseHandler } from "./database.js";
+import type { Summary, Embedding } from "./types.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -13,13 +14,13 @@ const SCHEMA_PATH = join(__dirname, "schema.sql");
 
 export class KnowledgeBase {
   private fsWatcher: Watcher | null = null;
-  private db: Database.Database;
+  private db: DatabaseHandler;
 
   constructor(
     private config: KnowledgeBaseConfig,
     private baseDir: string,
   ) {
-    this.db = new Database(this.path.db);
+    this.db = new DatabaseHandler(this.path.db);
     if (this.config.watch_directories.length > 0) {
       this.fsWatcher = new Watcher(this.config.watch_directories);
       this.fsWatcher.on("file", this.handleFileChange.bind(this));
@@ -34,8 +35,7 @@ export class KnowledgeBase {
     const kb = new KnowledgeBase(config, baseDir);
     await mkdir(kb.path.prompts, { recursive: true });
     await mkdir(kb.path.accesses, { recursive: true });
-    const schema = await readFile(SCHEMA_PATH, "utf8");
-    kb.db.exec(schema);
+    await kb.db.initializeSchema(SCHEMA_PATH);
     return kb;
   }
 
@@ -67,8 +67,7 @@ export class KnowledgeBase {
   private async handleFileChange(file: FileEvent) {
     const { path, hash } = file;
     const url = `file://${path}`;
-    // Handles each case: file deleted/not, file changed/not, metadata exists/not.
-    await this.metadata.set({ url }, hash);
+    const docId = this.db.setDocument({ url }, hash);
   }
 
   async serialize(path: string): Promise<void> {
@@ -114,160 +113,26 @@ export class KnowledgeBase {
 
   get metadata() {
     return {
-      // Return the metadata for the document, if it exists.
-      get: async (ref: DocumentRef): Promise<DocumentMetadata | null> => {
-        const url = ref.url;
-        const selector = ref.selector || null;
-        return this.db.transaction(() => {
-          const metadata = this.db
-            .prepare(
-              `SELECT * FROM DocumentMetadata WHERE url = ? AND selector IS ?`,
-            )
-            .get(url, selector) as
-            | undefined
-            | { url: string; selector: string | null };
-          if (!metadata) return null;
-          const history_ = this.db
-            .prepare(
-              `SELECT * FROM HistoryEntry
-            WHERE document_url = ? AND document_selector IS ?
-            ORDER BY timestamp DESC`,
-            )
-            .all(url, selector) as {
-            timestamp: number;
-            hash: string;
-            summary_id: number | null;
-            embedding_id: number | null;
-          }[];
-          const history = history_.map((entry) => {
-            const result: HistoryEntry = {
-              timestamp: entry.timestamp,
-              hash: entry.hash,
-            };
-            if (entry.summary_id !== null) {
-              const summary = this.db
-                .prepare(
-                  `SELECT summary,model,prompt FROM Summary WHERE id = ?`,
-                )
-                .get(entry.summary_id) as {
-                summary: string;
-                model: string;
-                prompt: string | Prompt;
-              };
-              summary.prompt = this.db
-                .prepare(
-                  `SELECT prompt,source_url,source_hash FROM Prompt WHERE id = ?`,
-                )
-                .get(summary.prompt) as Prompt;
-              result.summary = {
-                summary: summary.summary,
-                model: summary.model,
-                prompt: summary.prompt,
-              };
-            }
-            if (entry.embedding_id !== null) {
-              const embedding = this.db
-                .prepare(`SELECT vector,model FROM Embedding WHERE id = ?`)
-                .get(entry.embedding_id) as { vector: number[]; model: string };
-              result.embedding = embedding;
-            }
-            return result;
-          });
-          return {
-            ref,
-            history,
-          };
-        })();
+      get: async (ref: DocumentRef) => {
+        return this.db.getDocument(ref);
       },
 
-      // Append to metadata history. Create metadata if it doesn't exist.
-      // Do not append if the hash has no changed, or if the document is still deleted.
-      // If hash is null, the document is considered deleted.
-      // If the metadata does not exist and the document is deleted, do nothing.
-      set: async (ref: DocumentRef, hash: string | null): Promise<void> => {
-        const timestamp = Date.now();
-        const url = ref.url;
-        const selector = ref.selector || null;
-
-        this.db.transaction(() => {
-          const metadataExists =
-            this.db
-              .prepare(
-                `SELECT 1 FROM DocumentMetadata WHERE url = ? AND selector IS ?`,
-              )
-              .get(url, selector) !== undefined;
-
-          // Do not create metadata for previously-unknown, deleted file.
-          if (hash === null && !metadataExists) return;
-
-          // Create metadata when hash is not null.
-          if (!metadataExists) {
-            this.db
-              .prepare(
-                "INSERT INTO DocumentMetadata (url, selector) VALUES (?, ?)",
-              )
-              .run([url, selector]);
-          } else {
-            const latestEntry = this.db
-              .prepare(
-                `
-                SELECT hash FROM HistoryEntry 
-                WHERE document_url = ? AND document_selector IS ? 
-                ORDER BY timestamp DESC LIMIT 1
-            `,
-              )
-              .get(url, selector) as { hash?: string | null };
-            // Do not append if the latest entry is the same.
-            if (latestEntry.hash === hash) return;
-          }
-
-          // Add entry to history
-          this.db
-            .prepare(
-              `INSERT INTO HistoryEntry 
-               (document_url, document_selector, timestamp, hash) 
-               VALUES (?, ?, ?, ?)`,
-            )
-            .run([url, selector, timestamp, hash]);
-        })();
+      set: async (ref: DocumentRef, hash: string | null) => {
+        return this.db.setDocument(ref, hash);
       },
 
-      // Update metadata by adding its summary.
-      // The hash is to ensure the correct history entry is updated.
       addSummary: async (ref: DocumentRef, summary: Summary, hash: string) => {
-        const url = ref.url;
-        const selector = ref.selector || null;
-        this.db.transaction(() => {
-          const id = this.db
-            .prepare(`INSERT INTO Summary (summary,model,prompt) VALUES (?)`)
-            .run([summary.summary]).lastInsertRowid;
-          this.db
-            .prepare(
-              `UPDATE HistoryEntry SET summary_id = ? WHERE document_url = ? AND document_selector = ? AND hash = ?`,
-            )
-            .run([id, url, selector, hash]);
-        });
+        const docId = this.db.setDocument(ref, hash);
+        await this.db.addSummary(docId, summary);
       },
 
-      // Update metadata by adding its embedding.
-      // The hash is to ensure the correct history entry is updated.
       addEmbedding: async (
         ref: DocumentRef,
         embedding: Embedding,
         hash: string,
       ) => {
-        const url = ref.url;
-        const selector = ref.selector || null;
-        this.db.transaction(() => {
-          const id = this.db
-            .prepare(`INSERT INTO Embedding (vector,model) VALUES (?)`)
-            .run([embedding.vector, embedding.model]).lastInsertRowid;
-          this.db
-            .prepare(
-              `UPDATE HistoryEntry SET embedding_id = ? WHERE document_url = ? AND document_selector = ? AND hash = ?`,
-            )
-            .run([id, url, selector, hash]);
-        });
+        const docId = this.db.setDocument(ref, hash);
+        await this.db.addEmbedding(docId, embedding);
       },
     };
   }
@@ -284,45 +149,4 @@ export interface KnowledgeBaseConfig {
   default_embedding_model: string;
 }
 
-// Typescript representation of the metadata store.
-// Serialized as sqlite and JSON files.
-export interface MetadataStore {
-  config: KnowledgeBaseConfig;
-  metadata: Map<string, DocumentMetadata>;
-  // Prompts are stored on-disk as JSON files with internal versioning.
-  prompts: Map<string, Prompt>;
-  // Access info is stored on-disk as JSON files.
-  // Intended to be encrypted and otherwise access-restricted due to sensitive contents.
-  accesses: Map<string, Access>;
-}
-
-// Encoding of DocumentRef's url and selector, if present.
-export type MetadataFilename = string;
-
-export interface DocumentMetadata {
-  ref: DocumentRef;
-  // Metadata for each version of the document.
-  // The first entry is the most recent.
-  history: HistoryEntry[];
-}
-
-export type HistoryEntry = HistoryEntryPresent | HistoryEntryDeleted;
-export interface HistoryEntryPresent {
-  version: Version;
-  summary?: Summary; // LLM summary of the content
-  embedding?: Embedding; // base64 encoded embedding of the content
-}
-export interface HistoryEntryDeleted {
-  deleted: true; // indicates this entry is a deletion
-  timestamp: string; // when this entry was added
-}
-export function isHistoryEntryDeleted(
-  entry: HistoryEntry,
-): entry is HistoryEntryDeleted {
-  return (entry as any).deleted !== undefined;
-}
-export function isHistoryEntryPresent(
-  entry: HistoryEntry,
-): entry is HistoryEntryPresent {
-  return !isHistoryEntryDeleted(entry);
-}
+export type { Summary, Prompt, Embedding } from "./types.js";
