@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS DocumentRef (
     timestamp INTEGER NOT NULL,
     summary_id INTEGER UNIQUE,
     embedding_id INTEGER UNIQUE,
-    UNIQUE(url, COALESCE(selector, ''), COALESCE(hash, '')),
+    UNIQUE(url, selector, hash),
     FOREIGN KEY (summary_id) REFERENCES Summary(id),
     FOREIGN KEY (embedding_id) REFERENCES Embedding(id)
 );
