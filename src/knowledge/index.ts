@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jsonify, parseJsonResponse } from "../summarize/common.js";
 import { Watcher, WatchConfig, FileEvent, FileNode } from "./watcher.js";
+import { DocumentRef, Version } from "./version.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -305,22 +306,9 @@ export interface DocumentMetadata {
   history: HistoryEntry[];
 }
 
-export interface DocumentRef {
-  // URL of the document.
-  // Doesn't need to be local.
-  // Can include # and such.
-  url: string;
-  // Optional selector for a portion of the document.
-  // Useful when the # and such for the URL are misused by the server.
-  selector?: string;
-  // Authentication info or anything else useful for fetching the document.
-  access?: string;
-}
-
 export type HistoryEntry = HistoryEntryPresent | HistoryEntryDeleted;
 export interface HistoryEntryPresent {
-  timestamp: number; // when this entry was added
-  hash: string; // hash of the content
+  version: Version;
   summary?: Summary; // LLM summary of the content
   embedding?: Embedding; // base64 encoded embedding of the content
 }
@@ -337,44 +325,4 @@ export function isHistoryEntryPresent(
   entry: HistoryEntry,
 ): entry is HistoryEntryPresent {
   return !isHistoryEntryDeleted(entry);
-}
-
-// Analysis of a document (or portion thereof) using an LLM.
-export interface Summary {
-  summary: string;
-  model: string; // ex: "claude-3-haiku-20240307""
-  prompt: Prompt;
-}
-
-export interface Prompt {
-  prompt: string;
-  source_url: string;
-  source_hash: string;
-}
-
-// Embedding JSON
-// Embedding used for similarity analysis of documents.
-export interface Embedding {
-  model: string; // ex: "claude-3-haiku-20240307"
-  vector: number[];
-}
-
-export type Access = NoAuthNeeded | BasicAuthAccess | OAuthAccess;
-
-export interface NoAuthNeeded {
-  kind: "none";
-}
-
-export interface OAuthAccess {
-  kind: "oauth";
-  accessToken: string;
-  tokenType: string;
-  expiresIn?: number;
-  refreshToken?: string;
-}
-
-export interface BasicAuthAccess {
-  kind: "basic_auth";
-  username: string;
-  password: string;
 }

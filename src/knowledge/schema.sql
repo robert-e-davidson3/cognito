@@ -1,7 +1,33 @@
-CREATE TABLE IF NOT EXISTS DocumentMetadata (
+CREATE TABLE IF NOT EXISTS DocumentRef (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL,
     selector TEXT,
-    PRIMARY KEY (url, selector)
+    hash TEXT,
+    timestamp INTEGER NOT NULL,
+    summary_id INTEGER UNIQUE,
+    embedding_id INTEGER UNIQUE,
+    UNIQUE(url, COALESCE(selector, ''), COALESCE(hash, '')),
+    FOREIGN KEY (summary_id) REFERENCES Summary(id),
+    FOREIGN KEY (embedding_id) REFERENCES Embedding(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_ref_url 
+ON DocumentRef(url);
+
+CREATE INDEX IF NOT EXISTS idx_document_ref_url_selector 
+ON DocumentRef(url, selector);
+
+CREATE INDEX IF NOT EXISTS idx_document_ref_url_hash 
+ON DocumentRef(url, hash);
+
+CREATE INDEX IF NOT EXISTS idx_document_ref_url_selector_hash 
+ON DocumentRef(url, selector, hash);
+
+CREATE TABLE IF NOT EXISTS Prompt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prompt TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    source_hash TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS Summary (
@@ -12,33 +38,8 @@ CREATE TABLE IF NOT EXISTS Summary (
     FOREIGN KEY (prompt_id) REFERENCES Prompt(id)
 );
 
-CREATE TABLE IF NOT EXISTS Prompt (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    -- Actual prompt - kept in case source changes
-    prompt TEXT NOT NULL,
-    -- Document that contain(s/ed) prompt
-    source_url TEXT NOT NULL,
-    source_hash TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS Embedding (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     vector BLOB NOT NULL,
     model TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS HistoryEntry (
-    document_url TEXT NOT NULL,
-    document_selector TEXT,
-    timestamp INTEGER NOT NULL,
-    hash TEXT,
-    summary_id INTEGER,
-    embedding_id INTEGER,
-    PRIMARY KEY (document_url, document_selector, timestamp),
-    FOREIGN KEY (document_url, document_selector) 
-        REFERENCES DocumentMetadata(url, selector),
-    FOREIGN KEY (summary_id) 
-        REFERENCES Summary(id),
-    FOREIGN KEY (embedding_id) 
-        REFERENCES Embedding(id)
 );

@@ -1,14 +1,3 @@
-export interface DocumentRef {
-  path: string;
-  hashSha256Hex: string;
-}
-
-export interface TokenUsage {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-}
-
 // For storing the summary history of a single document
 export interface DocumentSummaryFile {
   path: string;
