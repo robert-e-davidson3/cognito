@@ -164,15 +164,14 @@ describe("KnowledgeBase", () => {
       await waitForWatcher();
 
       const fileUrl = new URL(`file://${testFile}`).href;
-      await kb.metadata.set({ url: fileUrl }, "test-hash");
+      await kb.metadata.set({ url: fileUrl });
 
       const metadata = await kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
       expect(metadata?.ref.url).to.equal(fileUrl);
-      expect(metadata?.history).to.have.lengthOf.at.least(1);
     });
 
-    it("should handle document updates with version history", async () => {
+    it("should handle document updates", async () => {
       const testFile = join(watchDir, "updates.txt");
       const fileUrl = new URL(`file://${testFile}`).href;
 
@@ -185,21 +184,11 @@ describe("KnowledgeBase", () => {
       await waitForWatcher();
 
       const metadata = await kb.metadata.get({ url: fileUrl });
-      expect(metadata, "metadata=null").to.not.be.null;
-      expect(metadata?.history, "metadata.history.len=2").to.have.lengthOf(2);
-
-      const [latest, previous] = metadata!.history;
-      expect(latest, "latest.hash").to.have.property(
-        "hash",
-        "b4838d24e118b1944482f4e8e35767fee2184427d3907f16e5ea82cf2ba118b1",
-      );
-      expect(previous, "previous.hash").to.have.property(
-        "hash",
-        "74216ae82364a29a1dba1f65180ed88da32fa5b1f480cb3824498a0e4b4b08c8",
-      );
+      expect(metadata).to.not.be.null;
+      expect(metadata?.ref).to.have.property("url", fileUrl);
     });
 
-    it("should handle document deletions correctly", async () => {
+    it("should handle document deletions", async () => {
       const testFile = join(watchDir, "deletion.txt");
       const fileUrl = new URL(`file://${testFile}`).href;
 
@@ -213,14 +202,7 @@ describe("KnowledgeBase", () => {
 
       const metadata = await kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
-      expect(metadata?.history).to.have.lengthOf(2);
-
-      const [latest, previous] = metadata!.history;
-      expect(latest).to.have.property("hash", null);
-      expect(previous).to.have.property(
-        "hash",
-        "b361b052f74109c5ddd4beda717632653624ce59c0c0f593399e536ff02a71c9",
-      );
+      expect(metadata?.ref).to.have.property("url", fileUrl);
     });
   });
 

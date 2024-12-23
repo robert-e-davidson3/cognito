@@ -3,7 +3,6 @@ import { readFile } from "fs/promises";
 import { config as loadEnv } from "dotenv";
 import { flattenFileNode, type FileNode } from "../knowledge/watcher.js";
 import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
-import { QueryStore } from "../query-store.js";
 import type { LLMClient } from "../llm-client.js";
 import { ClaudeClient } from "../llm-client.js";
 import { selectRelevantFiles } from "../file-selector.js";
@@ -12,22 +11,18 @@ interface DevAssistantConfig {
   gitRepoPath: string;
   looseFilesPath: string;
   knowledgeDir: string;
-  queryHistoryPath: string;
 }
 
 class DevelopmentAssistant {
   private kb: KnowledgeBase;
-  private queryStore: QueryStore;
   private llm: LLMClient;
 
   constructor(
     private config: DevAssistantConfig,
     kb: KnowledgeBase,
-    queryStore: QueryStore,
     llm: LLMClient,
   ) {
     this.kb = kb;
-    this.queryStore = queryStore;
     this.llm = llm;
   }
 
@@ -86,10 +81,7 @@ class DevelopmentAssistant {
       kb = await KnowledgeBase.create(kbConfig, config.knowledgeDir);
     }
 
-    // Initialize query store
-    const queryStore = new QueryStore(config.queryHistoryPath);
-
-    return new DevelopmentAssistant(config, kb, queryStore, llm);
+    return new DevelopmentAssistant(config, kb, llm);
   }
 
   private async buildPrompt(
@@ -142,18 +134,7 @@ class DevelopmentAssistant {
     question: string,
     promptPath: string,
     includeAllFiles: boolean,
-    existingQueryId?: string,
   ): Promise<string> {
-    // If continuing from existing query, load its context
-    let baseContext = null;
-    if (existingQueryId) {
-      const queries = await this.queryStore.getQueries();
-      baseContext = queries.find((q) => q.id === existingQueryId);
-      if (!baseContext) {
-        throw new Error(`Query ${existingQueryId} not found`);
-      }
-    }
-
     // Get all available files
     const allFiles = this.getAllFilePaths(await this.kb.watcher.getTrees());
 
@@ -179,24 +160,6 @@ class DevelopmentAssistant {
     );
     const response = await this.llm.qualityQuery(prompt);
 
-    // Record query for future reference
-    const queryContext = {
-      id: `query_${Date.now()}`,
-      question,
-      includedRefs: selection.files.map((path) => ({
-        path,
-        hashSha256Hex: "",
-      })),
-      totalInputChars: prompt.length,
-      responseChars: response.content.length,
-      timestampUnixMs: Date.now(),
-      response: response.content,
-      model: this.llm.qualityModel,
-      tokenUsage: response.tokenUsage,
-      previousQueryId: existingQueryId,
-    };
-    await this.queryStore.addQuery(queryContext);
-
     return response.content;
   }
 
@@ -211,6 +174,7 @@ export function flatten<T>(a: T[][]): T[] {
     return prev;
   }, []);
 }
+
 // Run script if called directly
 async function main() {
   // Load environment variables
@@ -228,7 +192,6 @@ async function main() {
   let gitRepoPath = process.cwd();
   let question = "What does this codebase do?";
   let promptPath = join(looseFilesPath, "cognito-default-prompt.txt");
-  let previousQueryId: string | null = null;
   let includeAllFiles = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -241,9 +204,6 @@ async function main() {
         break;
       case "--prompt":
         promptPath = args[++i];
-        break;
-      case "--previous":
-        previousQueryId = args[++i];
         break;
       case "--all-files":
         includeAllFiles = true;
@@ -259,7 +219,6 @@ async function main() {
     gitRepoPath,
     looseFilesPath,
     knowledgeDir: join(myBase, "knowledge"),
-    queryHistoryPath: join(myBase, "query_history.json"),
   };
 
   // Initialize LLM client
@@ -280,7 +239,6 @@ async function main() {
       question,
       promptPath,
       includeAllFiles,
-      previousQueryId || undefined,
     );
     console.log("\nResponse:", response);
   } finally {
@@ -299,9 +257,6 @@ function printUsage() {
   );
   console.log(
     "  --prompt <path>           Path to the prompt file (default: ./docs/cognito-default-prompt.txt)",
-  );
-  console.log(
-    "  --previous <query-id>     ID of a previous query to continue from (optional)",
   );
   console.log(
     "  --all-files               Include all files in the prompt (default: false)",
