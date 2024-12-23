@@ -1,6 +1,5 @@
 import Database from "better-sqlite3";
-import { DocumentRef, isExcerptRef, isVersionRef } from "./version.js";
-import { Summary, Embedding } from "./types.js";
+import { DocumentMetadata, DocumentRef, Summary, Embedding } from "./types.js";
 import { readFile } from "node:fs/promises";
 
 export class DatabaseHandler {
@@ -54,20 +53,12 @@ export class DatabaseHandler {
             AND COALESCE(d.hash, '') = COALESCE(?, '')
         `);
 
-    const result = stmt.get(
-      ref.url,
-      isExcerptRef(ref) ? ref.selector : "",
-      isVersionRef(ref) ? ref.hash : "",
-    );
+    const result = stmt.get(ref.url, ref.selector || "", ref.hash || "");
 
     if (!result) return null;
 
     const metadata: DocumentMetadata = {
-      id: result.id,
-      url: result.url,
-      selector: result.selector || undefined,
-      hash: result.hash || undefined,
-      timestamp: result.timestamp,
+      ref,
     };
 
     if (result.summary_text) {
@@ -92,7 +83,7 @@ export class DatabaseHandler {
     return metadata;
   }
 
-  setDocument(ref: DocumentRef, hash: string | null): number {
+  setDocument(ref: DocumentRef): number {
     const stmt = this.db.prepare<
       [string, string | null, string | null, number],
       { id: number }
@@ -110,10 +101,11 @@ export class DatabaseHandler {
 
     const result = stmt.get(
       ref.url,
-      isExcerptRef(ref) ? ref.selector : null,
-      hash,
+      ref.selector || "",
+      ref.hash || "",
       Date.now(),
     );
+
     if (!result) {
       throw new Error("Failed to insert or update DocumentRef record");
     }
@@ -198,14 +190,4 @@ export class DatabaseHandler {
   close(): void {
     this.db.close();
   }
-}
-
-export interface DocumentMetadata {
-  id: number;
-  url: string;
-  selector?: string;
-  hash?: string;
-  timestamp: number;
-  summary?: Summary;
-  embedding?: Embedding;
 }

@@ -3,9 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jsonify, parseJsonResponse } from "../summarize/common.js";
 import { Watcher, WatchConfig, FileEvent, FileNode } from "./watcher.js";
-import { DocumentRef } from "./version.js";
 import { DatabaseHandler } from "./database.js";
-import type { Summary, Embedding } from "./types.js";
+import type { DocumentRef, Summary, Embedding } from "./types.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -67,7 +66,7 @@ export class KnowledgeBase {
   private async handleFileChange(file: FileEvent) {
     const { path, hash } = file;
     const url = `file://${path}`;
-    const docId = this.db.setDocument({ url }, hash);
+    this.db.setDocument({ url, hash: hash || undefined });
   }
 
   async serialize(path: string): Promise<void> {
@@ -117,21 +116,17 @@ export class KnowledgeBase {
         return this.db.getDocument(ref);
       },
 
-      set: async (ref: DocumentRef, hash: string | null) => {
-        return this.db.setDocument(ref, hash);
+      set: async (ref: DocumentRef) => {
+        return this.db.setDocument(ref);
       },
 
-      addSummary: async (ref: DocumentRef, summary: Summary, hash: string) => {
-        const docId = this.db.setDocument(ref, hash);
+      addSummary: async (ref: DocumentRef, summary: Summary) => {
+        const docId = this.db.setDocument(ref);
         await this.db.addSummary(docId, summary);
       },
 
-      addEmbedding: async (
-        ref: DocumentRef,
-        embedding: Embedding,
-        hash: string,
-      ) => {
-        const docId = this.db.setDocument(ref, hash);
+      addEmbedding: async (ref: DocumentRef, embedding: Embedding) => {
+        const docId = this.db.setDocument(ref);
         await this.db.addEmbedding(docId, embedding);
       },
     };
