@@ -1,12 +1,8 @@
 import { join } from "path";
 import { readFile } from "fs/promises";
 import { config as loadEnv } from "dotenv";
-import {
-  flattenFileNode,
-  KnowledgeBase,
-  KnowledgeBaseConfig,
-  type FileNode,
-} from "../knowledge/index.js";
+import { flattenFileNode, type FileNode } from "../knowledge/watcher.js";
+import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
 import { QueryStore } from "../query-store.js";
 import type { LLMClient } from "../llm-client.js";
 import { ClaudeClient } from "../llm-client.js";
