@@ -1,5 +1,11 @@
 import Database from "better-sqlite3";
-import { DocumentMetadata, DocumentRef, Summary, Embedding } from "./types.js";
+import {
+  DocumentMetadata,
+  DocumentRef,
+  documentRefString,
+  Summary,
+  Embedding,
+} from "./types.js";
 import { readFile } from "node:fs/promises";
 
 export class DatabaseHandler {
@@ -23,9 +29,9 @@ export class DatabaseHandler {
       timestamp: number;
       summary_text: string | null;
       summary_model: string | null;
-      prompt_text: string | null;
-      prompt_source_url: string | null;
-      prompt_source_hash: string | null;
+      prompt_url: string | null;
+      prompt_selector: string | null;
+      prompt_hash: string | null;
       embedding_vector: string | null;
       embedding_model: string | null;
     }
@@ -39,15 +45,15 @@ export class DatabaseHandler {
                 d.timestamp,
                 s.summary as summary_text,
                 s.model as summary_model,
-                p.prompt as prompt_text,
-                p.source_url as prompt_source_url,
-                p.source_hash as prompt_source_hash,
+                p.url as prompt_url,
+                p.selector as prompt_selector,
+                p.hash as prompt_hash,
                 e.vector as embedding_vector,
                 e.model as embedding_model
             FROM DocumentRef d
             LEFT JOIN Summary s ON d.summary_id = s.id
-            LEFT JOIN Prompt p ON s.prompt_id = p.id
             LEFT JOIN Embedding e ON d.embedding_id = e.id
+            LEFT JOIN DocumentRef p ON s.prompt = p.id
             WHERE d.url = ? 
             AND COALESCE(d.selector, '') = COALESCE(?, '')
             AND COALESCE(d.hash, '') = COALESCE(?, '')
@@ -66,9 +72,9 @@ export class DatabaseHandler {
         summary: result.summary_text,
         model: result.summary_model!,
         prompt: {
-          prompt: result.prompt_text!,
-          source_url: result.prompt_source_url!,
-          source_hash: result.prompt_source_hash!,
+          url: result.prompt_url!,
+          selector: result.prompt_selector || undefined,
+          hash: result.prompt_hash || undefined,
         },
       };
     }
@@ -113,66 +119,78 @@ export class DatabaseHandler {
     return result.id;
   }
 
-  async addSummary(docId: number, summary: Summary): Promise<void> {
-    const promptStmt = this.db.prepare<
-      [string, string, string],
-      { id: number }
-    >(`
-            INSERT INTO Prompt (prompt, source_url, source_hash)
-            VALUES (?, ?, ?)
-            RETURNING id
-        `);
-
-    const summaryStmt = this.db.prepare<
-      [string, string, number],
-      { id: number }
-    >(`
-            INSERT INTO Summary (summary, model, prompt_id)
-            VALUES (?, ?, ?)
-            RETURNING id
-        `);
-
-    const updateDocStmt = this.db.prepare<[number, number], void>(`
-            UPDATE DocumentRef 
-            SET summary_id = ? 
-            WHERE id = ?
-        `);
+  async addSummary(ref: DocumentRef, summary: Summary): Promise<void> {
+    if (!ref.hash) {
+      throw new Error("Cannot add summary to DocumentRef without hash");
+    }
+    const hash = ref.hash as string;
+    const selector = ref.selector || "";
+    const url = ref.url;
 
     this.db.transaction(() => {
-      const promptResult = promptStmt.get(
-        summary.prompt.prompt,
-        summary.prompt.source_url,
-        summary.prompt.source_hash,
-      );
-      if (!promptResult) {
-        throw new Error("Failed to insert Prompt record");
+      const prompt = this.db
+        .prepare<[string, string, string], { id: number }>(
+          `SELECT id
+         FROM DocumentRef
+         WHERE url = ?
+         AND COALESCE(selector, '') = COALESCE(?, '')
+         AND COALESCE(hash, '') = COALESCE(?, '')`,
+        )
+        .get(
+          summary.prompt.url,
+          summary.prompt.selector || "",
+          summary.prompt.hash || "",
+        );
+      if (!prompt) {
+        throw new Error(
+          `prompt not found: ${documentRefString(summary.prompt)}`,
+        );
       }
 
-      const summaryResult = summaryStmt.get(
-        summary.summary,
-        summary.model,
-        promptResult.id,
-      );
+      const summaryResult = this.db
+        .prepare<[string, string, number], { id: number }>(
+          `INSERT INTO Summary (summary, model, prompt_id)
+         VALUES (?, ?, ?)
+         RETURNING id`,
+        )
+        .get(summary.summary, summary.model, prompt.id);
       if (!summaryResult) {
         throw new Error("Failed to insert Summary record");
       }
 
-      updateDocStmt.run(summaryResult.id, docId);
+      // Try to update existing DocumentRef
+      const updated = this.db
+        .prepare<[number, string, string, string], { changes: number }>(
+          `UPDATE DocumentRef 
+         SET summary_id = ?
+         WHERE url = ? 
+         AND COALESCE(selector, '') = COALESCE(?, '')
+         AND COALESCE(hash, '') = ?`,
+        )
+        .run(summaryResult.id, url, selector || "", hash);
+
+      // If nothing was updated, create new DocumentRef
+      if (updated.changes === 0) {
+        this.db
+          .prepare<[number, string, string, string, number], void>(
+            `INSERT INTO DocumentRef (summary_id, url, selector, hash, timestamp)
+           VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(summaryResult.id, url, selector || "", hash, Date.now());
+      }
     })();
   }
 
   async addEmbedding(docId: number, embedding: Embedding): Promise<void> {
     const stmt = this.db.prepare<[string, string], { id: number }>(`
-            INSERT INTO Embedding (vector, model)
-            VALUES (?, ?)
-            RETURNING id
-        `);
+      INSERT INTO Embedding (vector, model)
+      VALUES (?, ?)
+      RETURNING id`);
 
     const updateStmt = this.db.prepare<[number, number], void>(`
-            UPDATE DocumentRef 
-            SET embedding_id = ? 
-            WHERE id = ?
-        `);
+       UPDATE DocumentRef 
+       SET embedding_id = ? 
+       WHERE id = ?`);
 
     this.db.transaction(() => {
       const result = stmt.get(

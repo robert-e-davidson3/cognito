@@ -23,19 +23,12 @@ ON DocumentRef(url, hash);
 CREATE INDEX IF NOT EXISTS idx_document_ref_url_selector_hash 
 ON DocumentRef(url, selector, hash);
 
-CREATE TABLE IF NOT EXISTS Prompt (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    prompt TEXT NOT NULL,
-    source_url TEXT NOT NULL,
-    source_hash TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS Summary (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     summary TEXT NOT NULL,
     model TEXT NOT NULL,
-    prompt_id INTEGER NOT NULL,
-    FOREIGN KEY (prompt_id) REFERENCES Prompt(id)
+    prompt INTEGER NOT NULL,
+    FOREIGN KEY (prompt) REFERENCES DocumentRef(id)
 );
 
 CREATE TABLE IF NOT EXISTS Embedding (

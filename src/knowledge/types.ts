@@ -25,17 +25,21 @@ export interface DocumentRef {
   access?: string;
 }
 
+export function documentRefString(ref: DocumentRef): string {
+  let s = `DocumentRef(${ref.url}`;
+  s += ref.selector ? `,${ref.selector}` : ",null";
+  s += ref.hash ? `,${ref.hash}` : ",null";
+  s += ref.timestampUnixMs ? `,${ref.timestampUnixMs}` : ",null";
+  s += ref.access ? "secret" : ",null";
+  return s + ")";
+}
+
 // Analysis of a document (or portion thereof) using an LLM.
 export interface Summary {
   summary: string;
   model: string; // ex: "claude-3-haiku-20240307""
-  prompt: Prompt;
+  prompt: DocumentRef;
   tokenUsage?: TokenUsage;
-}
-
-export interface Prompt {
-  prompt: string;
-  source: DocumentRef;
 }
 
 // Embedding used for similarity analysis of documents.
