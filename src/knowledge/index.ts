@@ -3,11 +3,11 @@ import ignore from "ignore";
 import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
-import { stringify, parse } from "yaml";
 import { watch, FSWatcher, ChokidarOptions } from "chokidar";
 import { Stats } from "node:fs";
 import EventEmitter from "node:events";
 import { fileURLToPath } from "node:url";
+import { jsonify, parseJsonResponse } from "../summarize/common.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -44,9 +44,12 @@ export class KnowledgeBase {
 
   static async load(baseDir: string): Promise<KnowledgeBase> {
     try {
-      const configPath = join(baseDir, "config.yaml");
+      const configPath = join(baseDir, "config.json");
       const configText = await readFile(configPath, "utf8");
-      const config = parse(configText) as KnowledgeBaseConfig;
+      const config = parseJsonResponse<KnowledgeBaseConfig>(
+        configText,
+        configPath,
+      );
       return new KnowledgeBase(config, baseDir);
     } catch (error) {
       throw new Error(
@@ -72,7 +75,7 @@ export class KnowledgeBase {
   }
 
   async serialize(path: string): Promise<void> {
-    await writeFile(path, stringify(this.config), "utf8");
+    await writeFile(path, jsonify(this.config), "utf8");
   }
 
   get watcher() {
@@ -305,13 +308,13 @@ export interface KnowledgeBaseConfig {
 }
 
 // Typescript representation of the metadata store.
-// Serialized as sqlite and YAML files.
+// Serialized as sqlite and JSON files.
 export interface MetadataStore {
   config: KnowledgeBaseConfig;
   metadata: Map<string, DocumentMetadata>;
-  // Prompts are stored on-disk as YAML files with internal versioning.
+  // Prompts are stored on-disk as JSON files with internal versioning.
   prompts: Map<string, Prompt>;
-  // Access info is stored on-disk as YAML files.
+  // Access info is stored on-disk as JSON files.
   // Intended to be encrypted and otherwise access-restricted due to sensitive contents.
   accesses: Map<string, Access>;
 }
@@ -373,7 +376,7 @@ export interface Prompt {
   source_hash: string;
 }
 
-// Embedding YAML
+// Embedding JSON
 // Embedding used for similarity analysis of documents.
 export interface Embedding {
   model: string; // ex: "claude-3-haiku-20240307"

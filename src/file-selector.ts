@@ -1,11 +1,8 @@
 import type { LLMClient } from "./llm-client.js";
-import { parse } from "yaml";
 
 interface FileInfo {
   path: string;
   name: string;
-  // Add summary when implementing phase 2
-  // summary?: string;
 }
 
 interface FileSelection {
@@ -27,12 +24,11 @@ Question: ${question}
 Available Files:
 ${files.map((file) => `- ${file.path}`).join("\n")}
 
-Provide your response in YAML format with exactly these fields:
-files:
-  - [file path 1]
-  - [file path 2]
-reasoning: >-
-  [Brief explanation of why these files were selected]
+Provide your response as a JSON object with exactly these fields:
+{
+  "files": ["file path 1", "file path 2"],
+  "reasoning": "Brief explanation of why these files were selected"
+}
 
 Important:
 - Include ONLY files that are directly relevant
@@ -49,13 +45,13 @@ Important:
   };
 }
 
-function parseResponse(yamlContent: string): FileSelection {
+function parseResponse(jsonContent: string): FileSelection {
   try {
     // Remove any markdown formatting if present
-    const cleaned = yamlContent.replace(/^```ya?ml\n|\n```$/g, "");
-    return parse(cleaned);
+    const cleaned = jsonContent.replace(/^```json\n|\n```$/g, "");
+    return JSON.parse(cleaned);
   } catch (err) {
-    console.error("Failed to parse file selection response:", yamlContent);
+    console.error("Failed to parse file selection response:", jsonContent);
     throw new Error(`Failed to parse file selection response: ${err}`);
   }
 }

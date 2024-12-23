@@ -1,12 +1,16 @@
-import { parse } from "yaml";
-
-export function parseYAMLResponse<T>(response: string, context: string): T {
+// Deserialize from JSON
+export function parseJsonResponse<T>(response: string, context: string): T {
   try {
-    return parse(response);
+    return JSON.parse(response);
   } catch (err) {
     console.error(
-      `Failed to parse YAML response for ${context}. Response was:\n${response}`,
+      `Failed to parse JSON response for ${context}. Response was:\n${response}`,
     );
-    throw new Error(`Failed to parse YAML from LLM for ${context}: ${err}`);
+    throw new Error(`Failed to parse JSON from LLM for ${context}: ${err}`);
   }
+}
+
+// Serialize to pretty JSON.
+export function jsonify<T>(obj: T): string {
+  return JSON.stringify(obj, null, 2);
 }

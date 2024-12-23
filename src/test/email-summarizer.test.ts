@@ -21,7 +21,7 @@ async function runTest(useLLM: "claude" | "ollama") {
   // Set up temp directories and files
   const testDir = join(__dirname, "temp");
   const summaryDir = join(testDir, "summaries");
-  const historyPath = join(testDir, "query_history.yaml");
+  const historyPath = join(testDir, "query_history.json");
   const docListPath = join(testDir, "docs.txt");
 
   // Clean up from previous runs

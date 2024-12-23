@@ -1,18 +1,7 @@
 import { readFile, writeFile } from "fs/promises";
 import { existsSync } from "fs";
-import { parse, stringify } from "yaml";
 import type { QueryContext, QueryHistory } from "./types.js";
-
-function parseQueryHistory(response: string, context: string): QueryHistory {
-  try {
-    return parse(response);
-  } catch (err) {
-    console.error(
-      `Failed to parse Query History at ${context}. Content was:\n${response}`,
-    );
-    throw new Error(`Failed to parse YAML from ${context}: ${err}`);
-  }
-}
+import { jsonify, parseJsonResponse } from "./summarize/common.js";
 
 export class QueryStore {
   private historyPath: string;
@@ -28,22 +17,22 @@ export class QueryStore {
         path: this.historyPath,
         queries: [],
       };
-      writeFile(this.historyPath, stringify(emptyHistory));
+      writeFile(this.historyPath, jsonify(emptyHistory));
     }
   }
 
   async addQuery(query: QueryContext): Promise<void> {
     const content = await readFile(this.historyPath, "utf8");
-    const history = parseQueryHistory(content, this.historyPath);
+    const history = parseJsonResponse<QueryHistory>(content, this.historyPath);
 
     history.queries.push(query);
 
-    await writeFile(this.historyPath, stringify(history));
+    await writeFile(this.historyPath, JSON.stringify(history));
   }
 
   async getQueries(): Promise<QueryContext[]> {
     const content = await readFile(this.historyPath, "utf8");
-    const history = parseQueryHistory(content, this.historyPath);
+    const history = parseJsonResponse<QueryHistory>(content, this.historyPath);
     return history.queries;
   }
 

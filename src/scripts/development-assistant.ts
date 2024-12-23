@@ -263,7 +263,7 @@ async function main() {
     gitRepoPath,
     looseFilesPath,
     knowledgeDir: join(myBase, "knowledge"),
-    queryHistoryPath: join(myBase, "query_history.yaml"),
+    queryHistoryPath: join(myBase, "query_history.json"),
   };
 
   // Initialize LLM client

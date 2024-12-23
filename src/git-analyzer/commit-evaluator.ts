@@ -1,4 +1,3 @@
-import { parse } from "yaml";
 import type { LLMClient } from "../llm-client.js";
 import type {
   CommitInfo,
@@ -11,21 +10,7 @@ import {
   evaluateRateLimit,
   withRetry,
 } from "../rate-limiter.js";
-
-function parseYamlResponse(yamlString: string): any {
-  try {
-    return parse(
-      yamlString
-        .trim()
-        .replace(/^```ya?ml\n/, "")
-        .replace(/\n```$/, "")
-        .replace(/^```\n/, ""),
-    );
-  } catch (err) {
-    console.error("Failed to parse YAML:", yamlString);
-    throw err;
-  }
-}
+import { parseJsonResponse } from "../summarize/common.js";
 
 export async function evaluateCommit(
   llm: LLMClient,
@@ -65,24 +50,22 @@ Examples of misalignment are over-engineering and playing with new tools.
 Use your best judgment.
 
 EXTREMELY IMPORTANT:
-Your response must be YAML formatted with two fields: impact_score and alignment_score.
-Do not add any other fields or content.
-Do not include any markdown formatting or explanation.
-Absolutely nothing else should be in the response.
-Do NOT provide explanation. Do NOT add markdown.
-
-YAML Structure:
-
-impact_score: [number 1-10]
-alignment_score: [number 1-10]
+Your response must be valid JSON with exactly these fields:
+{
+  "impact_score": [number 1-10],
+  "alignment_score": [number 1-10]
+}
 `;
 
   const response = await withRetry(
     () => llm.cheapQuery(prompt),
     (err: unknown) => evaluateRateLimit(err) || evaluate500Error(err),
   );
-  console.log("\nRaw YAML response:\n", response.content);
-  const evaluation = parseYamlResponse(response.content);
+  console.log("\nRaw JSON response:\n", response.content);
+  const evaluation = parseJsonResponse<{
+    impact_score: number;
+    alignment_score: number;
+  }>(response.content, "git commit evaluator");
   console.log("Parsed evaluation:", evaluation);
 
   let impact_score: number = NaN;

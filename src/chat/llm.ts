@@ -1,6 +1,5 @@
 import { Chat, ChatMessage } from "./types.js";
 import type { LLMClient } from "../llm-client.js";
-import { parse } from "yaml";
 
 interface LLMChatResponse {
   summary: string;
@@ -16,12 +15,7 @@ export class ChatLLM {
 
     return `You are managing an ongoing conversation. Keep track of important context via a summary, and respond to the newest message.
 
-${
-  currentSummary
-    ? `Current conversation summary:
-${currentSummary.content}`
-    : "No summary yet."
-}
+${currentSummary ? `Current conversation summary:\n${currentSummary.content}` : "No summary yet."}
 
 Recent messages (last ${chat.defaultMessageCount}):
 ${activeMessages.map((msg) => `${msg.sender}: ${msg.content}`).join("\n")}
@@ -33,11 +27,11 @@ Provide TWO things:
 1. An updated summary of the conversation that captures all important information
 2. A natural, contextually appropriate response to the new message
 
-Format your response in YAML with these exact fields:
-summary: >-
-  [updated summary incorporating new context]
-response: >-
-  [your response to the message]
+Your response must be valid JSON with exactly these fields:
+{
+  "summary": "updated summary incorporating new context",
+  "response": "your response to the message"
+}
 
 RULES:
 - Summaries should be concise but complete
@@ -51,12 +45,8 @@ RULES:
   private parseResponse(content: string): LLMChatResponse {
     try {
       // Remove any markdown formatting if present
-      const yamlContent = content
-        .trim()
-        .replace(/^```ya?ml\n?|\n?```/g, "")
-        .replace(/^```\n/, "");
-
-      return parse(yamlContent);
+      const jsonContent = content.trim().replace(/^```json\n?|\n?```/g, "");
+      return JSON.parse(jsonContent);
     } catch (err) {
       console.error("Failed to parse LLM response:", content);
       throw new Error(`Failed to parse LLM response: ${err}`);

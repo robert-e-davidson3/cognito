@@ -226,7 +226,7 @@ describe("KnowledgeBase", () => {
 
   describe("Configuration Management", () => {
     it("should serialize and deserialize configuration correctly", async () => {
-      const configPath = join(testDir, "config.yaml");
+      const configPath = join(testDir, "config.json");
       await kb.serialize(configPath);
 
       const loadedKB = await KnowledgeBase.load(testDir);
