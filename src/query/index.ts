@@ -2,7 +2,6 @@ import { DocumentRef, KnowledgeBase, TokenUsage } from "../knowledge/index.js";
 
 import { readFile } from "fs/promises";
 import type { LLMClient } from "../llm-client.js";
-import type { QueryStore } from "./store.js";
 
 interface RelevantDocument {
   ref: DocumentRef;
@@ -36,7 +35,7 @@ export async function findRelevantDocs(
   maxTotalChars: number,
   useSummaryThreshold: number = 1000,
 ): Promise<RelevantDocument[]> {
-  const docs = docStore.listDocuments();
+  const docs = knowledge.documents.list();
   const relevantDocs: RelevantDocument[] = [];
   let totalChars = question.length;
 

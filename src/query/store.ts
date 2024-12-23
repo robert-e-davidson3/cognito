@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "fs/promises";
 import { existsSync } from "fs";
-import type { QueryContext, QueryHistory } from "./types.js";
-import { jsonify, parseJsonResponse } from "./summarize/common.js";
+import { QueryContext, QueryHistory } from "./types.js";
+import { jsonify, parseJsonResponse } from "../summarize/common.js";
 
 export class QueryStore {
   private historyPath: string;
