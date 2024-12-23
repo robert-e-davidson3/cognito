@@ -1,3 +1,9 @@
+// Base interface for all summary types
+export interface BaseSummaryContent {
+  summary: string;
+  meta?: string;
+}
+
 // Deserialize from JSON
 export function parseJsonResponse<T>(response: string, context: string): T {
   try {

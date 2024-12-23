@@ -1,7 +1,26 @@
 import dedent from "dedent";
 import type { LLMClient } from "../llm-client.js";
-import type { CodeSummaryContent } from "../types.js";
-import { parseJsonResponse } from "./common.js";
+import { BaseSummaryContent, parseJsonResponse } from "./common.js";
+
+export interface CodeSummaryContent extends BaseSummaryContent {
+  type: "code";
+  language: string;
+  imports?: string[];
+  functions: Array<{
+    name: string;
+    parameters: Array<{
+      name: string;
+      type: string;
+    }>;
+    return_type: string;
+    throws?: string[];
+    docstring: {
+      exists: boolean;
+      matches_implementation: boolean | "unknown";
+    };
+    summary?: string;
+  }>;
+}
 
 export async function summarizeCode(
   llm: LLMClient,

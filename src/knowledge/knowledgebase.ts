@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,9 +65,9 @@ export class KnowledgeBase {
   }
 
   private async handleFileChange(file: FileEvent) {
-    const { path, hash } = file;
-    const url = `file://${path}`;
-    this.db.setDocument({ url, hash: hash || undefined });
+    const url = `file://${file.path}`;
+    const hash = file.hash || (await hashFile(file.path));
+    this.db.setDocument({ url, hash: hash });
   }
 
   async serialize(path: string): Promise<void> {
@@ -142,4 +143,13 @@ export interface KnowledgeBaseConfig {
   watch_directories: WatchConfig[];
   default_llm: string;
   default_embedding_model: string;
+}
+
+export async function hashFile(path: string): Promise<string> {
+  const content = await readFile(path);
+  return hashify(content);
+}
+
+export function hashify(content: string | Buffer): string {
+  return createHash("sha256").update(content).digest("hex");
 }

@@ -3,12 +3,15 @@ import { summarizeEmail } from "./email.js";
 import { summarizeCode } from "./code.js";
 import { summarizeText } from "./text.js";
 import type { LLMClient } from "../llm-client.js";
-import type {
-  DocumentSummaryContent,
-  EmailSummaryContent,
-  CodeSummaryContent,
-  TextSummaryContent,
-} from "../types.js";
+import { EmailSummaryContent } from "./email.js";
+import { CodeSummaryContent } from "./code.js";
+import { TextSummaryContent } from "./text.js";
+
+// Union type for different kinds of summaries
+export type DocumentSummaryContent =
+  | EmailSummaryContent
+  | CodeSummaryContent
+  | TextSummaryContent;
 
 export async function summarizeContent(
   llm: LLMClient,
@@ -30,9 +33,4 @@ export async function summarizeContent(
   return summarizeText(llm, content);
 }
 
-export type {
-  DocumentSummaryContent,
-  EmailSummaryContent,
-  CodeSummaryContent,
-  TextSummaryContent,
-};
+export type { EmailSummaryContent, CodeSummaryContent, TextSummaryContent };

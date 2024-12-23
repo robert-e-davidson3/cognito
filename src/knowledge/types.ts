@@ -1,5 +1,6 @@
 export interface DocumentMetadata {
   ref: DocumentRef;
+  sizeBytes?: number;
   summary?: Summary;
   embedding?: Embedding;
 }

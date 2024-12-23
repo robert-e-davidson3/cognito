@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS DocumentRef (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL,
     selector TEXT,
-    hash TEXT,
+    hash TEXT, -- null means deleted, which is only useful with timestamp
     timestamp INTEGER NOT NULL,
     summary_id INTEGER UNIQUE,
     embedding_id INTEGER UNIQUE,

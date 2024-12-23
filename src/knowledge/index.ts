@@ -1,2 +1,2 @@
-export { KnowledgeBase } from "./knowledgebase.js";
-export type { Summary, Embedding } from "./types.js";
+export { KnowledgeBase, KnowledgeBaseConfig } from "./knowledgebase.js";
+export type { DocumentRef, TokenUsage, Summary, Embedding } from "./types.js";

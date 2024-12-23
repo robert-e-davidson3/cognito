@@ -1,7 +1,17 @@
 import dedent from "dedent";
 import type { LLMClient } from "../llm-client.js";
-import type { EmailSummaryContent } from "../types.js";
-import { parseJsonResponse } from "./common.js";
+import { BaseSummaryContent, parseJsonResponse } from "./common.js";
+
+export interface EmailSummaryContent extends BaseSummaryContent {
+  type: "email";
+  participants: Array<{
+    name: string;
+    email?: string;
+    address?: string;
+  }>;
+  interesting_facts?: string[];
+  key_points?: string[];
+}
 
 export async function summarizeEmail(
   llm: LLMClient,

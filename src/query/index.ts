@@ -1,119 +1,8 @@
+import { DocumentRef, KnowledgeBase, TokenUsage } from "../knowledge/index.js";
+
 import { readFile } from "fs/promises";
-import type { LLMClient } from "./llm-client.js";
-import type { DocumentStore } from "./document-store.js";
-import type { QueryStore } from "./query-store.js";
-import type {
-  QueryContext,
-  DocumentRef,
-  DocumentSummaryContent,
-  EmailSummaryContent,
-  CodeSummaryContent,
-  TextSummaryContent,
-  TokenUsage,
-} from "./types.js";
-
-function formatEmailSummary(summary: EmailSummaryContent): string {
-  const parts: string[] = [];
-  parts.push(`Type: Email`);
-  parts.push(`Summary: ${summary.summary}`);
-
-  if (summary.participants?.length) {
-    parts.push("Participants:");
-    summary.participants.forEach((p) => {
-      let info = `- ${p.name}`;
-      if (p.email) info += ` <${p.email}>`;
-      if (p.address) info += ` (${p.address})`;
-      parts.push(info);
-    });
-  }
-
-  if (summary.key_points?.length) {
-    parts.push("Key Points:");
-    summary.key_points.forEach((point) => parts.push(`- ${point}`));
-  }
-
-  if (summary.interesting_facts?.length) {
-    parts.push("Notable Facts:");
-    summary.interesting_facts.forEach((fact) => parts.push(`- ${fact}`));
-  }
-
-  if (summary.meta) {
-    parts.push(`Additional Context: ${summary.meta}`);
-  }
-
-  return parts.join("\n");
-}
-
-function formatCodeSummary(summary: CodeSummaryContent): string {
-  const parts: string[] = [];
-  parts.push(`Type: Code (${summary.language})`);
-  parts.push(`Summary: ${summary.summary}`);
-
-  if (summary.imports?.length) {
-    parts.push("Imports:");
-    summary.imports.forEach((imp) => parts.push(`- ${imp}`));
-  }
-
-  if (summary.functions?.length) {
-    parts.push("Functions:");
-    summary.functions.forEach((fn) => {
-      parts.push(`- ${fn.name}:`);
-      parts.push(`  Returns: ${fn.return_type}`);
-      if (fn.parameters.length) {
-        parts.push("  Parameters:");
-        fn.parameters.forEach((p) => parts.push(`    - ${p.name}: ${p.type}`));
-      }
-      if (fn.throws?.length) {
-        parts.push("  Throws:");
-        fn.throws.forEach((t) => parts.push(`    - ${t}`));
-      }
-      if (fn.summary) {
-        parts.push(`  Purpose: ${fn.summary}`);
-      }
-    });
-  }
-
-  if (summary.meta) {
-    parts.push(`Additional Context: ${summary.meta}`);
-  }
-
-  return parts.join("\n");
-}
-
-function formatTextSummary(summary: TextSummaryContent): string {
-  const parts: string[] = [];
-  parts.push(`Type: Text`);
-  parts.push(`Summary: ${summary.summary}`);
-
-  if (summary.key_points?.length) {
-    parts.push("Key Points:");
-    summary.key_points.forEach((point) => parts.push(`- ${point}`));
-  }
-
-  if (summary.interesting_facts?.length) {
-    parts.push("Notable Facts:");
-    summary.interesting_facts.forEach((fact) => parts.push(`- ${fact}`));
-  }
-
-  if (summary.meta) {
-    parts.push(`Additional Context: ${summary.meta}`);
-  }
-
-  return parts.join("\n");
-}
-
-function formatSummary(summary: DocumentSummaryContent): string {
-  switch (summary.type) {
-    case "email":
-      return formatEmailSummary(summary);
-    case "code":
-      return formatCodeSummary(summary);
-    case "text":
-      return formatTextSummary(summary);
-    default:
-      return `Unknown summary type: ${JSON.stringify(summary)}`;
-  }
-}
+import type { LLMClient } from "../llm-client.js";
+import type { QueryStore } from "./store.js";
 
 interface RelevantDocument {
   ref: DocumentRef;
@@ -122,12 +11,14 @@ interface RelevantDocument {
 }
 
 async function loadDocument(
-  docStore: DocumentStore,
+  knowledge: KnowledgeBase,
   path: string,
 ): Promise<RelevantDocument | null> {
   try {
     const content = await readFile(path, "utf8");
-    const ref = await docStore.addDocument(path);
+    const url = new URL(path, "file://").href;
+    // TODO should get first before trying to set, and needs hash
+    const ref = await knowledge.metadata.set({ url });
     return {
       ref,
       contentChars: content.length,
@@ -140,7 +31,7 @@ async function loadDocument(
 }
 
 export async function findRelevantDocs(
-  docStore: DocumentStore,
+  knowledge: KnowledgeBase,
   question: string,
   maxTotalChars: number,
   useSummaryThreshold: number = 1000,
