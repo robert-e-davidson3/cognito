@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import { jsonify, parseJsonResponse } from "../summarize/common.js";
 import { Watcher, WatchConfig, FileEvent, FileNode } from "./watcher.js";
 import { DatabaseHandler } from "./database.js";
-import type { DocumentRef, Summary, Embedding } from "./types.js";
+import type {
+  DocumentMetadata,
+  DocumentRef,
+  Summary,
+  Embedding,
+} from "./types.js";
+import { documentRefString } from "./types.js";
+import { LLMClient } from "../llm-client.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -19,6 +26,7 @@ export class KnowledgeBase {
   constructor(
     private config: KnowledgeBaseConfig,
     private baseDir: string,
+    public llm: LLMClient,
   ) {
     this.db = new DatabaseHandler(this.path.db);
     if (this.config.watch_directories.length > 0) {
@@ -30,16 +38,17 @@ export class KnowledgeBase {
   static async create(
     config: KnowledgeBaseConfig,
     baseDir: string,
+    llm: LLMClient,
   ): Promise<KnowledgeBase> {
     await mkdir(baseDir, { recursive: true });
-    const kb = new KnowledgeBase(config, baseDir);
+    const kb = new KnowledgeBase(config, baseDir, llm);
     await mkdir(kb.path.prompts, { recursive: true });
     await mkdir(kb.path.accesses, { recursive: true });
     await kb.db.initializeSchema(SCHEMA_PATH);
     return kb;
   }
 
-  static async load(baseDir: string): Promise<KnowledgeBase> {
+  static async load(baseDir: string, llm: LLMClient): Promise<KnowledgeBase> {
     try {
       const configPath = join(baseDir, "config.json");
       const configText = await readFile(configPath, "utf8");
@@ -47,7 +56,7 @@ export class KnowledgeBase {
         configText,
         configPath,
       );
-      return new KnowledgeBase(config, baseDir);
+      return new KnowledgeBase(config, baseDir, llm);
     } catch (error) {
       throw new Error(
         "Failed to load existing knowledge base. If this is a new knowledge base, use create() instead.",
@@ -114,22 +123,37 @@ export class KnowledgeBase {
 
   get metadata() {
     return {
-      get: async (ref: DocumentRef) => {
+      ensure: (ref: DocumentRef): DocumentMetadata => {
+        this.db.setDocument(ref); // only inserts if needed
+        return this.db.getDocument(ref)!;
+      },
+
+      get: (ref: DocumentRef): DocumentMetadata | null => {
         return this.db.getDocument(ref);
       },
 
-      set: async (ref: DocumentRef) => {
-        return this.db.setDocument(ref);
+      set: (ref: DocumentRef): void => {
+        this.db.setDocument(ref);
       },
 
-      addSummary: async (ref: DocumentRef, summary: Summary) => {
-        const docId = this.db.setDocument(ref);
-        await this.db.addSummary(docId, summary);
+      addSummary: (ref: DocumentRef, summary: Summary): DocumentMetadata => {
+        if (!this.db.getDocument(ref))
+          throw new Error(`Document not found: ${documentRefString(ref)}`);
+        this.db.addSummary(ref, summary);
+        const m = this.db.getDocument(ref);
+        if (!m)
+          throw new Error(`Document not found(2): ${documentRefString(ref)}`);
+        return m;
       },
 
-      addEmbedding: async (ref: DocumentRef, embedding: Embedding) => {
-        const docId = this.db.setDocument(ref);
-        await this.db.addEmbedding(docId, embedding);
+      addEmbedding: (ref: DocumentRef, embedding: Embedding) => {
+        if (!this.db.getDocument(ref))
+          throw new Error(`Document not found: ${documentRefString(ref)}`);
+        this.db.addEmbedding(ref, embedding);
+        const m = this.db.getDocument(ref);
+        if (!m)
+          throw new Error(`Document not found(2): ${documentRefString(ref)}`);
+        return m;
       },
     };
   }
@@ -142,8 +166,6 @@ export class KnowledgeBase {
 
 export interface KnowledgeBaseConfig {
   watch_directories: WatchConfig[];
-  default_llm: string;
-  default_embedding_model: string;
 }
 
 export async function hashFile(path: string): Promise<string> {

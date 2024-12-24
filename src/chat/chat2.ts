@@ -34,22 +34,37 @@ import { readFile, writeFile, mkdir } from "fs/promises";
 import { hashify } from "../knowledge/knowledgebase.js";
 import { KnowledgeBase, DocumentRef } from "../knowledge/index.js";
 
-export interface ChatMessage {
-  id: string;
-  parentId: string | null; // null for root messages
-  sender: string; // Who sent/generated this message
-  timestampUnixMs: number;
-  content: string;
-}
-
 export class Chat {
   private messages: ChatMessage[] = [];
   private parentChildMap: Map<string, Set<string>> = new Map();
 
-  constructor(
+  private constructor(
     private meta: ChatMeta,
     private kb: KnowledgeBase,
   ) {}
+
+  private get chatUrl(): string {
+    return `chat://${this.meta.startedAtUnixMs}`;
+  }
+
+  private messageRef(msg: ChatMessage): DocumentRef {
+    return { url: this.chatUrl, selector: msg.id };
+  }
+
+  private rollingRef(head: ChatMessage): DocumentRef {
+    return {
+      url: this.chatUrl,
+      selector: `rolling:${head.id}`,
+    };
+  }
+
+  private createDocumentRef(startId: string, endId: string): DocumentRef {
+    return {
+      url: this.chatUrl,
+      selector: `messages/${startId}-${endId}`,
+      hash: endId,
+    };
+  }
 
   static async create(kb: KnowledgeBase, config: ChatConfig): Promise<Chat> {
     const meta: ChatMeta = {
@@ -57,7 +72,6 @@ export class Chat {
       config,
     };
 
-    // Create chat directory and save initial state
     await mkdir(kb.path.chats, { recursive: true });
     const chatFile = join(kb.path.chats, `${meta.startedAtUnixMs}.yaml`);
     await writeFile(chatFile, yaml.stringify({ meta, messages: [] }));
@@ -76,7 +90,6 @@ export class Chat {
     const chat = new Chat(meta, kb);
     chat.messages = messages;
 
-    // Rebuild parent-child map
     for (const message of messages) {
       if (message.parentId) {
         let children = chat.parentChildMap.get(message.parentId);
@@ -110,7 +123,6 @@ export class Chat {
     sender: string,
     parentId: string | null = null,
   ): Promise<ChatMessage> {
-    // Validate parent exists if specified
     if (parentId && !this.messages.find((m) => m.id === parentId)) {
       throw new Error(`Parent message ${parentId} not found`);
     }
@@ -125,7 +137,6 @@ export class Chat {
 
     this.messages.push(message);
 
-    // Update parent-child map
     if (parentId) {
       let children = this.parentChildMap.get(parentId);
       if (!children) {
@@ -137,23 +148,12 @@ export class Chat {
 
     await this.save();
 
-    // Handle summarization if enabled
     if (this.meta.config.summarize) {
       const thread = await this.getThread(message.id);
       if (thread.length >= this.meta.config.summaryInterval) {
-        // Create DocumentRef for this portion of the chat
-        const chatRef = {
-          url: `chat://${this.meta.startedAtUnixMs}`,
-          selector: `messages/${thread[0].id}-${message.id}`,
-          hash: message.id,
-        };
-
-        // Check if we already have a summary
+        const chatRef = this.createDocumentRef(thread[0].id, message.id);
         const existing = await this.kb.metadata.get(chatRef);
         if (!existing?.summary) {
-          // We need to generate a new summary
-          // Note: Implementation of generateSummary would be handled by a separate class
-          // that knows how to interact with LLMs and format the content appropriately
           await this.generateSummary(thread, chatRef);
         }
       }
@@ -169,7 +169,6 @@ export class Chat {
     const thread: ChatMessage[] = [];
     let current: ChatMessage | undefined = message;
 
-    // Walk up the parent chain
     while (current) {
       thread.unshift(current);
       current = current.parentId
@@ -187,35 +186,37 @@ export class Chat {
     return this.messages.filter((msg) => children.has(msg.id));
   }
 
-  // Gets the most recent summary for a given thread
   async getSummary(messageId: string): Promise<string | null> {
     if (!this.meta.config.summarize) return null;
 
     const thread = await this.getThread(messageId);
     const lastMessage = thread[thread.length - 1];
+    const chatRef = this.createDocumentRef(thread[0].id, lastMessage.id);
 
-    // Look up summary in KnowledgeBase
-    const chatRef = {
-      url: `chat://${this.meta.startedAtUnixMs}`,
-      selector: `messages/${thread[0].id}-${lastMessage.id}`,
-      hash: lastMessage.id,
-    };
-
-    const metadata = await this.kb.metadata.get(chatRef);
+    const metadata = this.kb.metadata.get(chatRef);
     return metadata?.summary?.summary || null;
   }
 
-  private async generateSummary(
-    thread: ChatMessage[],
-    ref: DocumentRef,
-  ): Promise<void> {
-    // This would be implemented by a class that knows how to:
-    // 1. Format chat messages for the LLM
-    // 2. Generate appropriate prompts
-    // 3. Process the response
-    // 4. Store the summary in KnowledgeBase
+  // Creates a summary for an individual message, ignoring the past and prompts.
+  private async generateMessageSummary(msg: ChatMessage): Promise<string> {
+    this.kb.metadata.ensure(this.messageRef(msg));
+    this.kb.llm; // TODO
     throw new Error("Not implemented");
   }
+
+  // Creates a summary for this message and its parents.
+  private async generateRollingSummary(head: ChatMessage): Promise<string> {
+    this.kb.metadata.ensure(this.rollingRef(head));
+    throw new Error("Not implemented");
+  }
+}
+
+export interface ChatMessage {
+  id: string; // hash of content and parent id
+  parentId: string | null; // null for root messages
+  sender: string; // Who sent/generated this message
+  timestampUnixMs: number;
+  content: string;
 }
 
 export interface ChatMeta {

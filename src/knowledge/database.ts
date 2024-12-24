@@ -170,22 +170,28 @@ export class DatabaseHandler {
         doc = result;
       }
 
-      // Add new version
-      const result = this.db
-        .prepare<[number, string], { timestamp: number }>(
-          `INSERT INTO DocumentVersion (document_id, hash) 
+      let version = this.db
+        .prepare<
+          [number, string, string],
+          { timestamp: number }
+        >(`SELECT timestamp FROM DocumentVersion WHERE document_id = ? AND selector = ? AND hash = ?`)
+        .get(doc.id, ref.selector || "", ref.hash || "");
+      if (!version) {
+        version = this.db
+          .prepare<[number, string], { timestamp: number }>(
+            `INSERT INTO DocumentVersion (document_id, hash) 
            VALUES (?, ?) 
            RETURNING timestamp`,
-        )
-        .get(doc.id, ref.hash || "");
-
-      if (!result) throw new Error("Failed to insert DocumentVersion record");
+          )
+          .get(doc.id, ref.hash || "");
+      }
+      if (!version) throw new Error("Failed to insert DocumentVersion record");
 
       return {
         url: ref.url,
         selector: ref.selector || "",
         hash: ref.hash || "",
-        timestampUnixMs: result.timestamp,
+        timestampUnixMs: version.timestamp,
       };
     });
 
@@ -217,7 +223,7 @@ export class DatabaseHandler {
     return version.version_id;
   }
 
-  async addSummary(ref: DocumentRef, summary: Summary): Promise<void> {
+  addSummary(ref: DocumentRef, summary: Summary): void {
     if (!ref.hash) {
       throw new Error("Cannot add summary without document hash");
     }
@@ -233,7 +239,7 @@ export class DatabaseHandler {
       .run(ref.hash, summary.summary, summary.model, promptVersionId);
   }
 
-  async addEmbedding(ref: DocumentRef, embedding: Embedding): Promise<void> {
+  addEmbedding(ref: DocumentRef, embedding: Embedding): void {
     if (!ref.hash) {
       throw new Error("Cannot add embedding without document hash");
     }
