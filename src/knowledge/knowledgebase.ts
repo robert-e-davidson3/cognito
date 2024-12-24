@@ -61,6 +61,7 @@ export class KnowledgeBase {
       schema: join(this.baseDir, "schema.sql"),
       prompts: join(this.baseDir, "prompts"),
       accesses: join(this.baseDir, "accesses"),
+      chats: join(this.baseDir, "chats"),
     };
   }
 
