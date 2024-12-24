@@ -1,108 +1,3 @@
-export class ChatMessage {
-  readonly id: string;
-  readonly sender: string;
-  readonly timestampUnixMs: number;
-  readonly content: string;
-  readonly createdBy: string;
-  readonly deleted: boolean;
-  readonly contextMode: {
-    type: "rolling" | "full";
-    messageCount?: number;
-  };
-
-  constructor(
-    id: string,
-    sender: string,
-    timestampUnixMs: number,
-    content: string,
-    createdBy: string,
-    deleted: boolean,
-    contextMode: { type: "rolling" | "full"; messageCount?: number },
-  ) {
-    this.id = id;
-    this.sender = sender;
-    this.timestampUnixMs = timestampUnixMs;
-    this.content = content;
-    this.createdBy = createdBy;
-    this.deleted = deleted;
-    this.contextMode = contextMode;
-  }
-
-  static create(
-    id: string,
-    sender: string,
-    content: string,
-    contextMode: { type: "rolling" | "full"; messageCount?: number },
-  ): ChatMessage {
-    return new ChatMessage(
-      id,
-      sender,
-      Date.now(),
-      content,
-      sender,
-      false,
-      contextMode,
-    );
-  }
-
-  update(content: string, updatedBy: string): ChatMessage {
-    return new ChatMessage(
-      this.id,
-      this.sender,
-      Date.now(),
-      content,
-      updatedBy,
-      this.deleted,
-      this.contextMode,
-    );
-  }
-
-  delete(): ChatMessage {
-    return new ChatMessage(
-      this.id,
-      this.sender,
-      Date.now(),
-      this.content,
-      this.createdBy,
-      true,
-      this.contextMode,
-    );
-  }
-}
-
-export class ChatSummaryEntry {
-  readonly timestampUnixMs: number;
-  readonly deleted: boolean;
-  readonly content: string;
-  readonly createdBy: {
-    type: "message" | "manual";
-    messageId?: string;
-  };
-
-  constructor(
-    timestampUnixMs: number,
-    deleted: boolean,
-    content: string,
-    createdBy: { type: "message" | "manual"; messageId?: string },
-  ) {
-    this.timestampUnixMs = timestampUnixMs;
-    this.deleted = deleted;
-    this.content = content;
-    this.createdBy = createdBy;
-  }
-
-  static create(
-    content: string,
-    createdBy: { type: "message" | "manual"; messageId?: string },
-  ): ChatSummaryEntry {
-    return new ChatSummaryEntry(Date.now(), false, content, createdBy);
-  }
-
-  delete(): ChatSummaryEntry {
-    return new ChatSummaryEntry(Date.now(), true, this.content, this.createdBy);
-  }
-}
-
 export class Chat {
   readonly id: string;
   readonly startedAtUnixMs: number;
@@ -228,5 +123,110 @@ export class Chat {
       }
     }
     return null;
+  }
+}
+
+export class ChatMessage {
+  readonly id: string;
+  readonly sender: string;
+  readonly timestampUnixMs: number;
+  readonly content: string;
+  readonly createdBy: string;
+  readonly deleted: boolean;
+  readonly contextMode: {
+    type: "rolling" | "full";
+    messageCount?: number;
+  };
+
+  constructor(
+    id: string,
+    sender: string,
+    timestampUnixMs: number,
+    content: string,
+    createdBy: string,
+    deleted: boolean,
+    contextMode: { type: "rolling" | "full"; messageCount?: number },
+  ) {
+    this.id = id;
+    this.sender = sender;
+    this.timestampUnixMs = timestampUnixMs;
+    this.content = content;
+    this.createdBy = createdBy;
+    this.deleted = deleted;
+    this.contextMode = contextMode;
+  }
+
+  static create(
+    id: string,
+    sender: string,
+    content: string,
+    contextMode: { type: "rolling" | "full"; messageCount?: number },
+  ): ChatMessage {
+    return new ChatMessage(
+      id,
+      sender,
+      Date.now(),
+      content,
+      sender,
+      false,
+      contextMode,
+    );
+  }
+
+  update(content: string, updatedBy: string): ChatMessage {
+    return new ChatMessage(
+      this.id,
+      this.sender,
+      Date.now(),
+      content,
+      updatedBy,
+      this.deleted,
+      this.contextMode,
+    );
+  }
+
+  delete(): ChatMessage {
+    return new ChatMessage(
+      this.id,
+      this.sender,
+      Date.now(),
+      this.content,
+      this.createdBy,
+      true,
+      this.contextMode,
+    );
+  }
+}
+
+export class ChatSummaryEntry {
+  readonly timestampUnixMs: number;
+  readonly deleted: boolean;
+  readonly content: string;
+  readonly createdBy: {
+    type: "message" | "manual";
+    messageId?: string;
+  };
+
+  constructor(
+    timestampUnixMs: number,
+    deleted: boolean,
+    content: string,
+    createdBy: { type: "message" | "manual"; messageId?: string },
+  ) {
+    this.timestampUnixMs = timestampUnixMs;
+    this.deleted = deleted;
+    this.content = content;
+    this.createdBy = createdBy;
+  }
+
+  static create(
+    content: string,
+    createdBy: { type: "message" | "manual"; messageId?: string },
+  ): ChatSummaryEntry {
+    return new ChatSummaryEntry(Date.now(), false, content, createdBy);
+  }
+
+  delete(): ChatSummaryEntry {
+    return new ChatSummaryEntry(Date.now(), true, this.content, this.createdBy);
   }
 }

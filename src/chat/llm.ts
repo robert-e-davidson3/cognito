@@ -1,4 +1,4 @@
-import { Chat, ChatMessage } from "./types.js";
+import { Chat, ChatMessage } from "./chat.js";
 import type { LLMClient } from "../llm-client.js";
 
 interface LLMChatResponse {

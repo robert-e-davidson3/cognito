@@ -1,5 +1,5 @@
 import { config } from "dotenv";
-import { Chat } from "../chat/types.js";
+import { Chat } from "../chat/index.js";
 import { ChatLLM } from "../chat/llm.js";
 import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
 

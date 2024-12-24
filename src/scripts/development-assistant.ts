@@ -1,5 +1,5 @@
 import { join } from "path";
-import { readFile } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
 import { config as loadEnv } from "dotenv";
 import { flattenFileNode, type FileNode } from "../knowledge/watcher.js";
 import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
@@ -56,6 +56,8 @@ class DevelopmentAssistant {
       console.warn("No .gitignore found, using default ignore rules");
     }
 
+    await mkdir(config.looseFilesPath, { recursive: true });
+
     // Initialize KnowledgeBase
     const kbConfig: KnowledgeBaseConfig = {
       watch_directories: [
@@ -73,6 +75,8 @@ class DevelopmentAssistant {
       default_llm: "claude-3-haiku-20240307",
       default_embedding_model: "all-MiniLM-L6-v2",
     };
+
+    console.log(kbConfig.watch_directories);
 
     let kb: KnowledgeBase;
     try {

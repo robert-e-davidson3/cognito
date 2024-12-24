@@ -1,5 +1,5 @@
 -- Documents table tracks the existence of documents
-CREATE TABLE Document (
+CREATE TABLE IF NOT EXISTS Document (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL,
     selector TEXT NOT NULL DEFAULT '',
@@ -8,7 +8,7 @@ CREATE TABLE Document (
 );
 
 -- Document versions (including deletions)
-CREATE TABLE DocumentVersion (
+CREATE TABLE IF NOT EXISTS DocumentVersion (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     document_id INTEGER NOT NULL,
     hash TEXT NOT NULL DEFAULT '',  -- Empty string means document was deleted
@@ -18,7 +18,7 @@ CREATE TABLE DocumentVersion (
 );
 
 -- Summaries are tied to specific content hashes
-CREATE TABLE Summary (
+CREATE TABLE IF NOT EXISTS Summary (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hash TEXT NOT NULL,
     summary TEXT NOT NULL,
@@ -29,7 +29,7 @@ CREATE TABLE Summary (
 );
 
 -- Embeddings are tied to specific content hashes
-CREATE TABLE Embedding (
+CREATE TABLE IF NOT EXISTS Embedding (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hash TEXT NOT NULL,
     vector BLOB NOT NULL,
@@ -38,8 +38,8 @@ CREATE TABLE Embedding (
 );
 
 -- Indices for efficient lookups
-CREATE INDEX idx_document_url_selector ON Document(url, selector);
-CREATE INDEX idx_document_version_document_id_timestamp ON DocumentVersion(document_id, timestamp DESC);
-CREATE INDEX idx_document_version_hash ON DocumentVersion(hash);
-CREATE INDEX idx_summary_hash_created_at ON Summary(hash, created_at DESC);
-CREATE INDEX idx_embedding_hash_created_at ON Embedding(hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_document_url_selector ON Document(url, selector);
+CREATE INDEX IF NOT EXISTS idx_document_version_document_id_timestamp ON DocumentVersion(document_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_document_version_hash ON DocumentVersion(hash);
+CREATE INDEX IF NOT EXISTS idx_summary_hash_created_at ON Summary(hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_embedding_hash_created_at ON Embedding(hash, created_at DESC);

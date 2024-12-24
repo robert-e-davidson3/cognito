@@ -30,8 +30,10 @@ export class Watcher extends EventEmitter {
   }
 
   add(config: WatchConfig) {
+    console.log("Adding watcher for", config.path);
     const watcher = watch(config.path, this.makeChokidarOptions(config))
       .on("all", (event: string, path: string, stats?: Stats) => {
+        console.log("watcher all:", event, path);
         if (event === "unlink") {
           // deleted
           this.emit("file", { path, hash: null });
@@ -143,6 +145,10 @@ export class Watcher extends EventEmitter {
         try {
           const relativePath = relative(config.path, val).replace(/\\/g, "/");
           if (relativePath === "") return false;
+          if (relativePath === "..") {
+            console.warn(`Watched path likely does not exist: ${val}`);
+            return false;
+          }
           return ig.ignores(relativePath);
         } catch (err) {
           console.warn(`Error checking ignore for ${val}: ${err}`);
