@@ -1,6 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import fetch from "node-fetch";
 
+// Supported models
+// First is "ollama" so the default does not cost money.
+export const MODELS = ["ollama", "claude"] as const;
+export type Model = (typeof MODELS)[number];
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -23,6 +28,18 @@ interface ClaudeConfig {
   apiKey: string;
   cheapModel: string;
   qualityModel: string;
+}
+
+export const DEFAULT_CHEAP_CLAUDE_MODEL = "claude-3-haiku-20240307";
+export const DEFAULT_QUALITY_CLAUDE_MODEL = "claude-3-sonnet-20240229";
+
+export function makeClaudeConfig(cfg: Partial<ClaudeConfig>): ClaudeConfig {
+  if (!cfg.apiKey) throw new Error("Missing Claude API key");
+  return {
+    apiKey: cfg.apiKey,
+    cheapModel: DEFAULT_CHEAP_CLAUDE_MODEL,
+    qualityModel: DEFAULT_QUALITY_CLAUDE_MODEL,
+  };
 }
 
 export class ClaudeClient implements LLMClient {

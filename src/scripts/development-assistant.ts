@@ -72,17 +72,15 @@ class DevelopmentAssistant {
           ignored: [".git"],
         },
       ],
-      default_llm: "claude-3-haiku-20240307",
-      default_embedding_model: "all-MiniLM-L6-v2",
     };
 
     console.log(kbConfig.watch_directories);
 
     let kb: KnowledgeBase;
     try {
-      kb = await KnowledgeBase.load(config.knowledgeDir);
+      kb = await KnowledgeBase.load(config.knowledgeDir, llm);
     } catch {
-      kb = await KnowledgeBase.create(kbConfig, config.knowledgeDir);
+      kb = await KnowledgeBase.create(kbConfig, config.knowledgeDir, llm);
     }
 
     return new DevelopmentAssistant(config, kb, llm);

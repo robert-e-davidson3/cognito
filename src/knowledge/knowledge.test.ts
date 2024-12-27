@@ -4,6 +4,8 @@ import { existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { KnowledgeBase } from "../knowledge/index.js";
+import { TestLLMClient } from "../test/llm-client.mock.js";
+import type { LLMClient } from "../llm-client.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -13,6 +15,7 @@ describe("KnowledgeBase", () => {
   const watchDir = join(testDir, "watched/");
   const schemaPath = join(testDir, "schema.sql");
   let kb: KnowledgeBase;
+  let llm: LLMClient;
 
   async function setupTestDir() {
     // Clean up from previous runs
@@ -42,10 +45,11 @@ describe("KnowledgeBase", () => {
     };
 
     // Initialize KnowledgeBase
-    return await KnowledgeBase.create(config, testDir);
+    return await KnowledgeBase.create(config, testDir, llm);
   }
 
   beforeEach(async () => {
+    llm = new TestLLMClient();
     kb = await setupTestDir();
   });
 
@@ -164,9 +168,9 @@ describe("KnowledgeBase", () => {
       await waitForWatcher();
 
       const fileUrl = new URL(`file://${testFile}`).href;
-      await kb.metadata.set({ url: fileUrl });
+      kb.metadata.set({ url: fileUrl });
 
-      const metadata = await kb.metadata.get({ url: fileUrl });
+      const metadata = kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
       expect(metadata?.ref.url).to.equal(fileUrl);
     });
@@ -183,7 +187,7 @@ describe("KnowledgeBase", () => {
       await writeFile(testFile, "Updated version");
       await waitForWatcher();
 
-      const metadata = await kb.metadata.get({ url: fileUrl });
+      const metadata = kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
       expect(metadata?.ref).to.have.property("url", fileUrl);
     });
@@ -200,7 +204,7 @@ describe("KnowledgeBase", () => {
       await rm(testFile);
       await waitForWatcher();
 
-      const metadata = await kb.metadata.get({ url: fileUrl });
+      const metadata = kb.metadata.get({ url: fileUrl });
       expect(metadata).to.not.be.null;
       expect(metadata?.ref).to.have.property("url", fileUrl);
     });
@@ -211,7 +215,7 @@ describe("KnowledgeBase", () => {
       const configPath = join(testDir, "config.json");
       await kb.serialize(configPath);
 
-      const loadedKB = await KnowledgeBase.load(testDir);
+      const loadedKB = await KnowledgeBase.load(testDir, llm);
       expect(loadedKB).to.be.instanceOf(KnowledgeBase);
 
       // Test adding a new watch directory
