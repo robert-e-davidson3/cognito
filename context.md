@@ -257,6 +257,11 @@ Notable projects to monitor for ideas:
   - Access pattern optimization
   - Archive management
 
+### Usage Patterns
+- Back-and-forth
+  - AI does something and responds when it can, or asks for help.
+  - Auto-branch chat on handling lists of responses, then merge.
+
 ## Outstanding Questions
 - Best approach for embedding storage
 - Optimal caching strategy
