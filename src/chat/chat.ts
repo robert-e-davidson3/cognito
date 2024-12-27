@@ -1,232 +1,269 @@
+/**
+ * Chat System Design
+ *
+ * Purpose:
+ * Provides a branching conversation structure that maintains context across multiple
+ * interaction paths. Designed to support exploration of different approaches or answers
+ * to the same question while preserving the full context tree.
+ *
+ * Key Concepts:
+ * - Messages form a tree structure where each message can have multiple children
+ * - Message IDs are deterministic, based on content and parent hashes
+ * - Summaries are stored in KnowledgeBase using message ranges as selectors
+ * - All chat data is stored in a single YAML file for each chat
+ *
+ * Data Structure:
+ * - Chat
+ *   ├── Meta: id (ISO timestamp), config
+ *   └── Messages: array of all messages in chat
+ *      ├── Message 1 (root)
+ *      ├── Message 2 (child of 1)
+ *      ├── Message 3 (also child of 1, alternate branch)
+ *      └── Message 4 (child of 2)
+ *
+ * URLs:
+ * - Full chat: chat://{chatId}
+ * - Single message: chat://{chatId}/message/{messageId}
+ * - Message range: chat://{chatId}/range/{startId}/{endId}
+ *
+ * Usage:
+ * 1. Create chat with config
+ * 2. Add messages, specifying parent for replies/branches
+ * 3. Navigate threads using getThread() and getChildren()
+ * 4. Access summaries through KB integration
+ */
+
+import { join } from "path";
+import * as yaml from "yaml";
+import { readFile, writeFile, mkdir } from "fs/promises";
+import { hashify } from "../knowledge/knowledgebase.js";
+import { KnowledgeBase } from "../knowledge/index.js";
+import type { DocumentRef } from "../knowledge/types.js";
+
 export class Chat {
-  readonly id: string;
-  readonly startedAtUnixMs: number;
-  readonly summaries: ChatSummaryEntry[];
-  readonly messages: ChatMessage[][];
-  readonly defaultMessageCount: number;
+  private constructor(
+    public meta: ChatMeta,
+    private kb: KnowledgeBase,
+    private messages: ChatMessage[] = [],
+    private parentChildMap: Map<string, Set<string>> = new Map(),
+  ) {}
 
-  constructor(
-    id: string,
-    startedAtUnixMs: number,
-    summaries: ChatSummaryEntry[] = [],
-    messages: ChatMessage[][] = [],
-    defaultMessageCount: number = 3,
-  ) {
-    this.id = id;
-    this.startedAtUnixMs = startedAtUnixMs;
-    this.summaries = summaries;
-    this.messages = messages;
-    this.defaultMessageCount = defaultMessageCount;
+  public chatUrl(): string {
+    return `chat://${this.meta.id}`;
   }
 
-  static create(id: string, defaultMessageCount: number = 3): Chat {
-    return new Chat(id, Date.now(), [], [], defaultMessageCount);
+  public messageRef(messageId: string): DocumentRef {
+    return {
+      url: `${this.chatUrl()}/message/${messageId}`,
+    };
   }
 
-  // Virtual classes for cleaner operation syntax
+  public rangeRef(startId: string | null, endId: string): DocumentRef {
+    return {
+      url: `${this.chatUrl()}/range/${startId}/${endId}`,
+    };
+  }
+
+  private static generateChatId(): string {
+    // Using ISO string for readability and sortability
+    // Format: YYYY-MM-DDTHH:mm:ss.sssZ
+    return new Date().toISOString();
+  }
+
+  private static buildParentChildMap(
+    messages: ChatMessage[],
+  ): Map<string, Set<string>> {
+    const parentChildMap = new Map<string, Set<string>>();
+
+    for (const message of messages) {
+      if (message.parentId) {
+        let children = parentChildMap.get(message.parentId);
+        if (!children) {
+          children = new Set();
+          parentChildMap.set(message.parentId, children);
+        }
+        children.add(message.id);
+      }
+    }
+
+    return parentChildMap;
+  }
+
+  static async create(kb: KnowledgeBase, config: ChatConfig): Promise<Chat> {
+    const meta: ChatMeta = {
+      id: Chat.generateChatId(),
+      config,
+    };
+
+    await mkdir(kb.path.chats, { recursive: true });
+    const chatFile = join(kb.path.chats, `${meta.id}.yaml`);
+    await writeFile(chatFile, yaml.stringify({ meta, messages: [] }));
+
+    return new Chat(meta, kb);
+  }
+
+  static async load(kb: KnowledgeBase, chatId: string): Promise<Chat> {
+    const chatFile = join(kb.path.chats, `${chatId}.yaml`);
+    const chatContent = await readFile(chatFile, "utf8");
+    const { meta, messages } = yaml.parse(chatContent) as {
+      meta: ChatMeta;
+      messages: ChatMessage[];
+    };
+
+    const chat = new Chat(
+      meta,
+      kb,
+      messages,
+      Chat.buildParentChildMap(messages),
+    );
+
+    return chat;
+  }
+
+  private async save(): Promise<void> {
+    const chatFile = join(this.kb.path.chats, `${this.meta.id}.yaml`);
+    await writeFile(
+      chatFile,
+      yaml.stringify({
+        meta: this.meta,
+        messages: this.messages,
+      }),
+    );
+  }
+
   get message() {
     return {
-      add: (message: ChatMessage) => {
-        this.messages.push([message]);
+      add: async (content: string, sender: string, parentId?: string) => {
+        if (parentId && !this.messages.find((m) => m.id === parentId)) {
+          throw new Error(`Parent message ${parentId} not found`);
+        }
+
+        const message: ChatMessage = {
+          id: parentId ? hashify(parentId + content) : hashify(content),
+          parentId: parentId || null,
+          sender,
+          timestampUnixMs: Date.now(),
+          content,
+        };
+
+        this.messages.push(message);
+
+        if (parentId) {
+          let children = this.parentChildMap.get(parentId);
+          if (!children) {
+            children = new Set();
+            this.parentChildMap.set(parentId, children);
+          }
+          children.add(message.id);
+        }
+
+        await this.save();
+        return message;
       },
-      insert: (message: ChatMessage, position: number) => {
-        if (position < 0) position = 0;
-        if (position > this.messages.length) position = this.messages.length;
-        this.messages.splice(position, 0, [message]);
+
+      get: (messageId: string): ChatMessage | null => {
+        return this.messages.find((m) => m.id === messageId) || null;
       },
-      update: (
-        messageId: string,
-        updatedContent: string,
-        updatedBy: string,
-      ): boolean => {
-        const messageVersions = this.messages.find((versions) =>
-          versions.some((msg) => msg.id === messageId),
-        );
 
-        if (!messageVersions) return false;
+      getThread: (messageId: string): ChatMessage[] | null => {
+        const message = this.messages.find((m) => m.id === messageId);
+        if (!message) return null;
 
-        const latestMessage = this.getLatestMessage(messageVersions);
-        if (!latestMessage) return false;
+        const thread: ChatMessage[] = [];
+        let current: ChatMessage | undefined = message;
 
-        messageVersions.push(latestMessage.update(updatedContent, updatedBy));
-        return true;
+        while (current) {
+          thread.unshift(current);
+          current = current.parentId
+            ? this.messages.find((m) => m.id === current?.parentId)
+            : undefined;
+        }
+
+        return thread;
       },
-      delete: (messageId: string): boolean => {
-        const messageVersions = this.messages.find((versions) =>
-          versions.some((msg) => msg.id === messageId),
-        );
 
-        if (!messageVersions) return false;
+      getChildren: (messageId: string): ChatMessage[] => {
+        const children = this.parentChildMap.get(messageId);
+        if (!children) return [];
 
-        const latestMessage = this.getLatestMessage(messageVersions);
-        if (!latestMessage) return false;
-
-        messageVersions.push(latestMessage.delete());
-        return true;
-      },
-      getActive: (messageCount?: number): ChatMessage[] => {
-        const limit = messageCount ?? this.defaultMessageCount;
-        return this.messages
-          .map((versions) => this.getLatestMessage(versions))
-          .filter((msg): msg is ChatMessage => msg !== null)
-          .slice(-limit);
-      },
-      getAll: (): ChatMessage[] => {
-        return this.messages
-          .map((versions) => this.getLatestMessage(versions))
-          .filter((msg): msg is ChatMessage => msg !== null);
+        return this.messages.filter((msg) => children.has(msg.id));
       },
     };
   }
 
   get summary() {
     return {
-      add: (summary: ChatSummaryEntry) => {
-        this.summaries.push(summary);
-      },
-      update: (content: string, messageId?: string) => {
-        const summary = ChatSummaryEntry.create(content, {
-          type: messageId ? "message" : "manual",
-          messageId,
-        });
-        this.summaries.push(summary);
-      },
-      delete: (summaryIndex: number): boolean => {
-        if (summaryIndex < 0 || summaryIndex >= this.summaries.length)
-          return false;
+      get: (messageId: string): string | null => {
+        const message = this.message.get(messageId);
+        if (!message) return null;
 
-        const deleted = this.summaries[summaryIndex].delete();
-        this.summaries[summaryIndex] = deleted;
-        return true;
+        const metadata = this.kb.metadata.get(this.messageRef(messageId));
+        return metadata?.summary?.summary || null;
       },
-      getCurrent: (): ChatSummaryEntry | null => {
-        return this.getActiveSummary(this.summaries);
+
+      getRolling: (messageId: string): string | null => {
+        const message = this.message.get(messageId);
+        if (!message) return null;
+
+        const thread = this.message.getThread(messageId);
+        if (!thread) return null;
+
+        const metadata = this.kb.metadata.get(
+          this.rangeRef(thread[0].id, messageId),
+        );
+        return metadata?.summary?.summary || null;
+      },
+
+      ensure: async (messageId: string): Promise<string> => {
+        const message = this.message.get(messageId);
+        if (!message) throw new Error(`Message ${messageId} not found`);
+
+        const ref = this.messageRef(messageId);
+        let metadata = this.kb.metadata.get(ref);
+
+        if (!metadata?.summary) {
+          // TODO: Generate summary using summarizer
+          throw new Error("Summary generation not implemented");
+        }
+
+        return metadata.summary.summary;
+      },
+
+      ensureRolling: async (messageId: string): Promise<string> => {
+        const message = this.message.get(messageId);
+        if (!message) throw new Error(`Message ${messageId} not found`);
+
+        const thread = this.message.getThread(messageId);
+        if (!thread) throw new Error("Failed to get message thread");
+
+        const ref = this.rangeRef(thread[0].id, messageId);
+        let metadata = this.kb.metadata.get(ref);
+
+        if (!metadata?.summary) {
+          // TODO: Generate rolling summary using summarizer
+          throw new Error("Rolling summary generation not implemented");
+        }
+
+        return metadata.summary.summary;
       },
     };
   }
-
-  private getLatestMessage(versions: ChatMessage[]): ChatMessage | null {
-    for (let i = versions.length - 1; i >= 0; i--) {
-      if (!versions[i].deleted) {
-        return versions[i];
-      }
-    }
-    return null;
-  }
-
-  private getActiveSummary(
-    summaries: ChatSummaryEntry[],
-  ): ChatSummaryEntry | null {
-    for (let i = summaries.length - 1; i >= 0; i--) {
-      if (!summaries[i].deleted) {
-        return summaries[i];
-      }
-    }
-    return null;
-  }
 }
 
-export class ChatMessage {
-  readonly id: string;
-  readonly sender: string;
-  readonly timestampUnixMs: number;
-  readonly content: string;
-  readonly createdBy: string;
-  readonly deleted: boolean;
-  readonly contextMode: {
-    type: "rolling" | "full";
-    messageCount?: number;
-  };
-
-  constructor(
-    id: string,
-    sender: string,
-    timestampUnixMs: number,
-    content: string,
-    createdBy: string,
-    deleted: boolean,
-    contextMode: { type: "rolling" | "full"; messageCount?: number },
-  ) {
-    this.id = id;
-    this.sender = sender;
-    this.timestampUnixMs = timestampUnixMs;
-    this.content = content;
-    this.createdBy = createdBy;
-    this.deleted = deleted;
-    this.contextMode = contextMode;
-  }
-
-  static create(
-    id: string,
-    sender: string,
-    content: string,
-    contextMode: { type: "rolling" | "full"; messageCount?: number },
-  ): ChatMessage {
-    return new ChatMessage(
-      id,
-      sender,
-      Date.now(),
-      content,
-      sender,
-      false,
-      contextMode,
-    );
-  }
-
-  update(content: string, updatedBy: string): ChatMessage {
-    return new ChatMessage(
-      this.id,
-      this.sender,
-      Date.now(),
-      content,
-      updatedBy,
-      this.deleted,
-      this.contextMode,
-    );
-  }
-
-  delete(): ChatMessage {
-    return new ChatMessage(
-      this.id,
-      this.sender,
-      Date.now(),
-      this.content,
-      this.createdBy,
-      true,
-      this.contextMode,
-    );
-  }
+export interface ChatMessage {
+  id: string;
+  parentId: string | null;
+  sender: string;
+  timestampUnixMs: number;
+  content: string;
 }
 
-export class ChatSummaryEntry {
-  readonly timestampUnixMs: number;
-  readonly deleted: boolean;
-  readonly content: string;
-  readonly createdBy: {
-    type: "message" | "manual";
-    messageId?: string;
-  };
+export interface ChatMeta {
+  id: string;
+  config: ChatConfig;
+}
 
-  constructor(
-    timestampUnixMs: number,
-    deleted: boolean,
-    content: string,
-    createdBy: { type: "message" | "manual"; messageId?: string },
-  ) {
-    this.timestampUnixMs = timestampUnixMs;
-    this.deleted = deleted;
-    this.content = content;
-    this.createdBy = createdBy;
-  }
-
-  static create(
-    content: string,
-    createdBy: { type: "message" | "manual"; messageId?: string },
-  ): ChatSummaryEntry {
-    return new ChatSummaryEntry(Date.now(), false, content, createdBy);
-  }
-
-  delete(): ChatSummaryEntry {
-    return new ChatSummaryEntry(Date.now(), true, this.content, this.createdBy);
-  }
+export interface ChatConfig {
+  summarize: boolean;
+  summaryInterval: number;
 }
