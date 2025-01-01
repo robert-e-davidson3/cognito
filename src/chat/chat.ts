@@ -54,14 +54,20 @@ export class Chat {
 
   public messageRef(messageId: string): DocumentRef {
     return {
-      url: `${this.chatUrl()}/message/${messageId}`,
+      url: this.messageUrl(messageId),
     };
   }
 
+  public messageUrl(messageId: string): string {
+    return `${this.chatUrl()}/message/${messageId}`;
+  }
+
   public rangeRef(startId: string | null, endId: string): DocumentRef {
-    return {
-      url: `${this.chatUrl()}/range/${startId}/${endId}`,
-    };
+    return { url: this.rangeUrl(startId, endId) };
+  }
+
+  public rangeUrl(startId: string | null, endId: string): string {
+    return `${this.chatUrl()}/range/${startId}/${endId}`;
   }
 
   private static generateChatId(): string {

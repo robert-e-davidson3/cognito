@@ -157,10 +157,10 @@ describe.only("Chat", () => {
       expect(chat.chatUrl()).to.match(
         /^chat:\/\/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
       );
-      expect(chat.messageRef(msg.id).url).to.equal(
+      expect(chat.messageUrl(msg.id)).to.equal(
         `${chat.chatUrl()}/message/${msg.id}`,
       );
-      expect(chat.rangeRef(null, msg.id).url).to.equal(
+      expect(chat.rangeUrl(null, msg.id)).to.equal(
         `${chat.chatUrl()}/range/null/${msg.id}`,
       );
     });
