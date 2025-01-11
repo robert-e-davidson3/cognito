@@ -16,7 +16,6 @@ export class TestLLMClient implements LLMClient {
       tokenUsage: {
         inputTokens: content.length,
         outputTokens: 20,
-        totalTokens: content.length + 20,
       },
     };
   }
@@ -29,7 +28,6 @@ export class TestLLMClient implements LLMClient {
       tokenUsage: {
         inputTokens: content.length,
         outputTokens: 20,
-        totalTokens: content.length + 20,
       },
     };
   }

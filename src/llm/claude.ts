@@ -40,7 +40,6 @@ export class ClaudeClient implements LLMClient {
       tokenUsage: {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
-        totalTokens: message.usage.input_tokens + message.usage.output_tokens,
       },
     };
   }
@@ -51,10 +50,6 @@ export class ClaudeClient implements LLMClient {
 
   async qualityQuery(content: string): Promise<QueryResponse> {
     return this.sendMessage(content, this.qualityModel);
-  }
-
-  async embedding(content: string): Promise<number[]> {
-    throw new Error("ClaudeClient does not support embeddings");
   }
 }
 
