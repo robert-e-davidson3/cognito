@@ -1,5 +1,5 @@
 import dedent from "dedent";
-import type { LLMClient } from "../llm-client.js";
+import type { LLMClient } from "../llm/index.js";
 import { BaseSummaryContent, parseJsonResponse } from "./common.js";
 
 export interface TextSummaryContent extends BaseSummaryContent {

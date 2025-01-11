@@ -1,4 +1,4 @@
-import type { LLMClient } from "./llm-client.js";
+import type { LLMClient } from "./llm/index.js";
 
 interface FileInfo {
   path: string;

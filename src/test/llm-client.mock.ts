@@ -1,4 +1,4 @@
-import type { LLMClient, QueryResponse } from "../llm-client.js";
+import type { LLMClient, QueryResponse } from "../llm/common.js";
 
 export class TestLLMClient implements LLMClient {
   readonly cheapModel = "test-cheap";

@@ -10,7 +10,7 @@ import {
   Model,
   MODELS,
   OllamaClient,
-} from "../llm-client.js";
+} from "../llm/index.js";
 import dotenv from "dotenv";
 
 dotenv.config();

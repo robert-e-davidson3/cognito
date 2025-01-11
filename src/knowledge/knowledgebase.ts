@@ -12,7 +12,7 @@ import type {
   Embedding,
 } from "./types.js";
 import { documentRefString } from "./types.js";
-import { LLMClient } from "../llm-client.js";
+import type { LLMClient } from "../llm/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

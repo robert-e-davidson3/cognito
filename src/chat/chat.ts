@@ -40,7 +40,7 @@ import dedent from "dedent";
 import { hashify } from "../knowledge/knowledgebase.js";
 import { KnowledgeBase } from "../knowledge/index.js";
 import type { DocumentRef, Summary } from "../knowledge/types.js";
-import { LLMClient } from "../llm-client.js";
+import type { LLMClient } from "../llm/common.js";
 
 export class Chat {
   private messageCommands: MessageCommands;

@@ -2,7 +2,7 @@ import { extname } from "path";
 import { summarizeEmail } from "./email.js";
 import { summarizeCode } from "./code.js";
 import { summarizeText } from "./text.js";
-import type { LLMClient } from "../llm-client.js";
+import { LLMClient } from "../llm/index.js";
 import { EmailSummaryContent } from "./email.js";
 import { CodeSummaryContent } from "./code.js";
 import { TextSummaryContent } from "./text.js";

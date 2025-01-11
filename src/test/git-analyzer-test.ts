@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 import { join } from "path";
 import { mkdir } from "fs/promises";
-import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
+import { ClaudeClient, OllamaClient, type LLMClient } from "../llm/index.js";
 import {
   generateCommitEvaluations,
   aggregateEvaluations,

@@ -5,7 +5,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { KnowledgeBase } from "../knowledge/index.js";
 import { Chat, ChatConfig } from "./chat.js";
-import { LLMClient } from "../llm-client.js";
+import { LLMClient } from "../llm/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

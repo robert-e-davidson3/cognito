@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { config as dotenv } from "dotenv";
-import { ClaudeClient, OllamaClient, type LLMClient } from "../llm-client.js";
+import { ClaudeClient, OllamaClient, LLMClient } from "../llm/index.js";
 import { summarizeEmail } from "../summarize/email.js";
 
 // Load environment variables

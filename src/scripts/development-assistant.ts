@@ -3,8 +3,7 @@ import { mkdir, readFile } from "fs/promises";
 import { config as loadEnv } from "dotenv";
 import { flattenFileNode, type FileNode } from "../knowledge/watcher.js";
 import { KnowledgeBase, KnowledgeBaseConfig } from "../knowledge/index.js";
-import type { LLMClient } from "../llm-client.js";
-import { ClaudeClient } from "../llm-client.js";
+import { LLMClient, DeepSeekClient } from "../llm/index.js";
 import { selectRelevantFiles } from "../file-selector.js";
 
 interface DevAssistantConfig {
@@ -224,14 +223,11 @@ async function main() {
   };
 
   // Initialize LLM client
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error("ANTHROPIC_API_KEY environment variable is required");
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) {
+    throw new Error("DEEPSEEK_API_KEY environment variable is required");
   }
-  const llm = new ClaudeClient({
-    apiKey: process.env.ANTHROPIC_API_KEY,
-    cheapModel: "claude-3-haiku-20240307",
-    qualityModel: "claude-3-sonnet-20240229",
-  });
+  const llm = new DeepSeekClient(apiKey);
 
   const assistant = await DevelopmentAssistant.create(config, llm);
 

@@ -1,5 +1,5 @@
 import dedent from "dedent";
-import type { LLMClient } from "../llm-client.js";
+import type { LLMClient } from "../llm/index.js";
 import { BaseSummaryContent, parseJsonResponse } from "./common.js";
 import { Chat, ChatMessage } from "../chat/chat.js";
 import { KnowledgeBase } from "../knowledge/knowledgebase.js";
