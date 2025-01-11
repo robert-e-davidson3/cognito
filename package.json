@@ -25,7 +25,6 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
     "@types/yargs": "^17.0.33",
-    "@xenova/transformers": "^2.15.1",
     "better-sqlite3": "^11.7.0",
     "chokidar": "^4.0.1",
     "dedent": "^1.5.3",
