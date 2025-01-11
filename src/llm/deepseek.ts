@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-
+import { Embedding } from "./embedding.js";
 import { LLMClient, QueryResponse } from "./common.js";
 
 export class DeepSeekClient implements LLMClient {
@@ -47,6 +47,10 @@ export class DeepSeekClient implements LLMClient {
 
   async qualityQuery(content: string): Promise<QueryResponse> {
     return this.sendMessage(content, this.qualityModel);
+  }
+
+  async embedding(content: string): Promise<Embedding> {
+    throw new Error("DeepSeek does not support embeddings");
   }
 }
 

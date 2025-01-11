@@ -1,4 +1,5 @@
 import { QueryResponse, LLMClient } from "./common.js";
+import { Embedding } from "./embedding.js";
 import fetch from "node-fetch";
 
 export class OllamaClient implements LLMClient {
@@ -52,6 +53,10 @@ export class OllamaClient implements LLMClient {
 
   async qualityQuery(content: string): Promise<QueryResponse> {
     return this.query(content, this.qualityModel);
+  }
+
+  async embedding(content: string): Promise<Embedding> {
+    throw new Error("Not implemented");
   }
 }
 

@@ -1,8 +1,11 @@
+import { Embedding } from "./embedding.js";
+
 export interface LLMClient {
   cheapModel: string;
   qualityModel: string;
   cheapQuery(content: string): Promise<QueryResponse>;
   qualityQuery(content: string): Promise<QueryResponse>;
+  embedding(content: string): Promise<Embedding>;
 }
 
 export interface QueryResponse {

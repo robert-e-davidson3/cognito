@@ -52,6 +52,10 @@ export class ClaudeClient implements LLMClient {
   async qualityQuery(content: string): Promise<QueryResponse> {
     return this.sendMessage(content, this.qualityModel);
   }
+
+  async embedding(content: string): Promise<number[]> {
+    throw new Error("ClaudeClient does not support embeddings");
+  }
 }
 
 interface ClaudeConfig {

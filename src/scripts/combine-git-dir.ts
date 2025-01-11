@@ -1,11 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 import ignore, { Ignore } from "ignore";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
-function getGitignore(directory: string) {
+function getGitignore(directory: string): Ignore {
   const ig: Ignore = ignore.default();
 
-  // Add default git ignores
   ig.add([
     ".git",
     ".git/**",
@@ -24,9 +25,8 @@ function getGitignore(directory: string) {
   return ig;
 }
 
-function combineFiles(directory: string): string {
-  const ig = getGitignore(directory);
-  const combined: string[] = [];
+function listFiles(directory: string, ig: Ignore): string[] {
+  const files: string[] = [];
 
   function processDirectory(currentPath: string) {
     const items = fs.readdirSync(currentPath);
@@ -44,25 +44,65 @@ function combineFiles(directory: string): string {
       if (stats.isDirectory()) {
         processDirectory(fullPath);
       } else {
-        try {
-          const content = fs.readFileSync(fullPath, "utf8");
-          combined.push(
-            `\n<file path='${relativePath}'>\n${content}\n</file>\n`,
-          );
-        } catch (e) {
-          combined.push(
-            `\n<file path='${relativePath}' error='Failed to read file: ${e}'/>\n`,
-          );
-        }
+        files.push(relativePath);
       }
     }
   }
 
   processDirectory(directory);
+  return files;
+}
+
+function combineFiles(directory: string, files: string[]): string {
+  const combined: string[] = [];
+
+  for (const relativePath of files) {
+    const fullPath = path.join(directory, relativePath);
+
+    try {
+      const content = fs.readFileSync(fullPath, "utf8");
+      combined.push(`\n<file path='${relativePath}'>\n${content}\n</file>\n`);
+    } catch (e) {
+      combined.push(
+        `\n<file path='${relativePath}' error='Failed to read file: ${e}'/>\n`,
+      );
+    }
+  }
+
   return "<project>\n" + combined.join("") + "</project>";
 }
 
-// Usage
-const projectDir = process.argv[2] || ".";
-const result = combineFiles(projectDir);
-fs.writeFileSync("project_files.txt", result, "utf8");
+function getGitTrackedFiles(directory: string): string[] {
+  const ig = getGitignore(directory);
+  return listFiles(directory, ig);
+}
+
+const argv = yargs(hideBin(process.argv))
+  .options({
+    directory: {
+      alias: "d",
+      type: "string",
+      description: "Project directory",
+      default: ".",
+    },
+    files: {
+      alias: "f",
+      type: "array",
+      description: "Specific files to combine",
+    },
+    output: {
+      alias: "o",
+      type: "string",
+      description: "Output file name",
+      default: "project_files.txt",
+    },
+  })
+  .help()
+  .parseSync();
+
+const directory = argv.directory;
+const files = argv.files
+  ? argv.files.map((f) => f.toString())
+  : getGitTrackedFiles(directory);
+const result = combineFiles(directory, files);
+fs.writeFileSync(argv.output, result, "utf8");
