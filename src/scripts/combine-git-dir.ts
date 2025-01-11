@@ -25,7 +25,26 @@ function getGitignore(directory: string): Ignore {
   return ig;
 }
 
-function listFiles(directory: string, ig: Ignore): string[] {
+function listFilesInPath(currentPath: string): string[] {
+  const files: string[] = [];
+  const items = fs.readdirSync(currentPath);
+
+  for (const item of items) {
+    const fullPath = path.join(currentPath, item);
+    const stats = fs.statSync(fullPath);
+
+    if (stats.isDirectory()) {
+      files.push(...listFilesInPath(fullPath));
+    } else {
+      files.push(fullPath);
+    }
+  }
+
+  return files;
+}
+
+function listGitFiles(directory: string): string[] {
+  const ig = getGitignore(directory);
   const files: string[] = [];
 
   function processDirectory(currentPath: string) {
@@ -53,28 +72,25 @@ function listFiles(directory: string, ig: Ignore): string[] {
   return files;
 }
 
-function combineFiles(directory: string, files: string[]): string {
+function combineFiles(baseDir: string, files: string[]): string {
   const combined: string[] = [];
 
-  for (const relativePath of files) {
-    const fullPath = path.join(directory, relativePath);
-
+  for (const filePath of files) {
     try {
+      const fullPath = path.isAbsolute(filePath)
+        ? filePath
+        : path.join(baseDir, filePath);
+      const relativePath = path.relative(baseDir, fullPath);
       const content = fs.readFileSync(fullPath, "utf8");
       combined.push(`\n<file path='${relativePath}'>\n${content}\n</file>\n`);
     } catch (e) {
       combined.push(
-        `\n<file path='${relativePath}' error='Failed to read file: ${e}'/>\n`,
+        `\n<file path='${filePath}' error='Failed to read file: ${e}'/>\n`,
       );
     }
   }
 
   return "<project>\n" + combined.join("") + "</project>";
-}
-
-function getGitTrackedFiles(directory: string): string[] {
-  const ig = getGitignore(directory);
-  return listFiles(directory, ig);
 }
 
 const argv = yargs(hideBin(process.argv))
@@ -85,10 +101,10 @@ const argv = yargs(hideBin(process.argv))
       description: "Project directory",
       default: ".",
     },
-    files: {
-      alias: "f",
+    paths: {
+      alias: "p",
       type: "array",
-      description: "Specific files to combine",
+      description: "Specific files or directories to combine",
     },
     output: {
       alias: "o",
@@ -101,8 +117,19 @@ const argv = yargs(hideBin(process.argv))
   .parseSync();
 
 const directory = argv.directory;
-const files = argv.files
-  ? argv.files.map((f) => f.toString())
-  : getGitTrackedFiles(directory);
+let files: string[];
+
+if (argv.paths) {
+  files = argv.paths.flatMap((p) => {
+    const fullPath = path.resolve(directory, p.toString());
+    if (fs.statSync(fullPath).isDirectory()) {
+      return listFilesInPath(fullPath);
+    }
+    return fullPath;
+  });
+} else {
+  files = listGitFiles(directory);
+}
+
 const result = combineFiles(directory, files);
 fs.writeFileSync(argv.output, result, "utf8");
