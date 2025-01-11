@@ -36,44 +36,215 @@
 import { join } from "path";
 import * as yaml from "yaml";
 import { readFile, writeFile, mkdir } from "fs/promises";
+import dedent from "dedent";
 import { hashify } from "../knowledge/knowledgebase.js";
 import { KnowledgeBase } from "../knowledge/index.js";
-import type { DocumentRef } from "../knowledge/types.js";
+import type { DocumentRef, Summary } from "../knowledge/types.js";
+import { LLMClient } from "../llm-client.js";
 
 export class Chat {
+  private messageCommands: MessageCommands;
+  private summaryCommands: SummaryCommands;
+
   private constructor(
     public meta: ChatMeta,
     private kb: KnowledgeBase,
-    private messages: ChatMessage[] = [],
-    private parentChildMap: Map<string, Set<string>> = new Map(),
-  ) {}
+    llm: LLMClient,
+    messages: ChatMessage[] = [],
+    parentChildMap: Map<string, Set<string>> = new Map(),
+  ) {
+    this.messageCommands = new MessageCommands(
+      this,
+      llm,
+      messages,
+      parentChildMap,
+    );
+    this.summaryCommands = new SummaryCommands(this, kb);
+  }
 
-  public chatUrl(): string {
+  get message(): MessageCommands {
+    return this.messageCommands;
+  }
+
+  get summary(): SummaryCommands {
+    return this.summaryCommands;
+  }
+
+  url(): string {
     return `chat://${this.meta.id}`;
   }
-
-  public messageRef(messageId: string): DocumentRef {
-    return {
-      url: this.messageUrl(messageId),
+  static async create(
+    kb: KnowledgeBase,
+    llm: LLMClient,
+    config: ChatConfig,
+  ): Promise<Chat> {
+    const meta: ChatMeta = {
+      id: Chat.generateChatId(),
+      config,
     };
+
+    await mkdir(kb.path.chats, { recursive: true });
+    const chatFile = join(kb.path.chats, `${meta.id}.yaml`);
+    await writeFile(chatFile, yaml.stringify({ meta, messages: [] }));
+
+    return new Chat(meta, kb, llm);
   }
 
-  public messageUrl(messageId: string): string {
-    return `${this.chatUrl()}/message/${messageId}`;
+  static async load(
+    kb: KnowledgeBase,
+    llm: LLMClient,
+    chatId: string,
+  ): Promise<Chat> {
+    const chatFile = join(kb.path.chats, `${chatId}.yaml`);
+    const chatContent = await readFile(chatFile, "utf8");
+    const { meta, messages } = yaml.parse(chatContent) as {
+      meta: ChatMeta;
+      messages: ChatMessage[];
+    };
+
+    const chat = new Chat(meta, kb, llm, messages);
+
+    return chat;
   }
 
-  public rangeRef(startId: string | null, endId: string): DocumentRef {
-    return { url: this.rangeUrl(startId, endId) };
-  }
-
-  public rangeUrl(startId: string | null, endId: string): string {
-    return `${this.chatUrl()}/range/${startId}/${endId}`;
+  async save(): Promise<void> {
+    const chatFile = join(this.kb.path.chats, `${this.meta.id}.yaml`);
+    await writeFile(
+      chatFile,
+      yaml.stringify({
+        meta: this.meta,
+        messages: this.messageCommands,
+      }),
+    );
   }
 
   private static generateChatId(): string {
     // Using ISO string for readability and sortability
     // Format: YYYY-MM-DDTHH:mm:ss.sssZ
     return new Date().toISOString();
+  }
+}
+
+export interface ChatMessage {
+  id: string;
+  parentId: string | null;
+  sender: Sender;
+  timestampUnixMs: number;
+  content: string;
+}
+
+export type Sender = typeof USER_SENDER | typeof ASSISTANT_SENDER;
+export const USER_SENDER = "user" as const;
+export const ASSISTANT_SENDER = "assistant" as const;
+
+export interface ChatMeta {
+  id: string;
+  config: ChatConfig;
+}
+
+export interface ChatConfig {
+  summarize: boolean;
+  summaryInterval: number;
+}
+
+class MessageCommands {
+  private parentChildMap: Map<string, Set<string>>;
+
+  constructor(
+    private chat: Chat,
+    private llm: LLMClient,
+    private messages: ChatMessage[],
+    parentChildMap?: Map<string, Set<string>>,
+  ) {
+    if (parentChildMap) {
+      this.parentChildMap = parentChildMap;
+    } else {
+      this.parentChildMap = MessageCommands.buildParentChildMap(messages);
+    }
+  }
+
+  ref(idOrStartId?: string | null, endId?: string | null): DocumentRef {
+    return { url: this.url(idOrStartId, endId) };
+  }
+
+  url(idOrStartId?: string | null, endId?: string | null): string {
+    // URL for a single message
+    if (idOrStartId && endId === undefined)
+      return `${this.chat.url()}/message/${idOrStartId}`;
+
+    // URL for a range
+    idOrStartId = idOrStartId === undefined ? null : idOrStartId;
+    endId = endId === undefined ? null : endId;
+    return `${this.chat.url()}/range/${idOrStartId}/${endId}`;
+  }
+
+  get(messageId: string): ChatMessage | null {
+    return this.messages.find((m) => m.id === messageId) || null;
+  }
+
+  getThread(childMessageId: string): ChatMessage[] | null {
+    const message = this.messages.find((m) => m.id === childMessageId);
+    if (!message) return null;
+
+    const thread: ChatMessage[] = [];
+    let current: ChatMessage | undefined = message;
+
+    while (current) {
+      thread.unshift(current);
+      current = current.parentId
+        ? this.messages.find((m) => m.id === current?.parentId)
+        : undefined;
+    }
+
+    return thread;
+  }
+
+  getChildren(messageId: string): ChatMessage[] | null {
+    const message = this.messages.find((m) => m.id === messageId);
+    if (!message) return null;
+    const children = this.parentChildMap.get(message.id);
+    if (!children) return null;
+    return Array.from(children.values())
+      .map((id) => this.get(id))
+      .filter((x: ChatMessage | null): x is ChatMessage => !!x);
+  }
+
+  // Adds user's message, sends to LLM, and adds assistant's response.
+  // Returns the assistant's response.
+  add(content: string, parentId?: string): ChatMessage {
+    if (parentId && !this.messages.find((m) => m.id === parentId))
+      throw new Error(`Parent message ${parentId} not found`);
+
+    const message: ChatMessage = {
+      id: parentId ? hashify(parentId + content) : hashify(content),
+      parentId: parentId || null,
+      sender: USER_SENDER,
+      timestampUnixMs: Date.now(),
+      content,
+    };
+
+    this.messages.push(message);
+
+    if (parentId) {
+      let children = this.parentChildMap.get(parentId);
+      if (!children) {
+        children = new Set();
+        this.parentChildMap.set(parentId, children);
+      }
+      children.add(message.id);
+    }
+
+    // TODO build prompt
+    const prompt = "";
+    this.llm.qualityQuery(content);
+
+    return message;
+  }
+
+  private buildPrompt(message: ChatMessage, rolling: boolean): string {
+    return dedent`
+      dd
+      zz`;
   }
 
   private static buildParentChildMap(
@@ -94,182 +265,59 @@ export class Chat {
 
     return parentChildMap;
   }
+}
 
-  static async create(kb: KnowledgeBase, config: ChatConfig): Promise<Chat> {
-    const meta: ChatMeta = {
-      id: Chat.generateChatId(),
-      config,
-    };
+class SummaryCommands {
+  private rollingCommands: RollingSummaryCommands;
 
-    await mkdir(kb.path.chats, { recursive: true });
-    const chatFile = join(kb.path.chats, `${meta.id}.yaml`);
-    await writeFile(chatFile, yaml.stringify({ meta, messages: [] }));
-
-    return new Chat(meta, kb);
+  constructor(
+    private chat: Chat,
+    private kb: KnowledgeBase,
+  ) {
+    this.rollingCommands = new RollingSummaryCommands(chat, kb);
   }
 
-  static async load(kb: KnowledgeBase, chatId: string): Promise<Chat> {
-    const chatFile = join(kb.path.chats, `${chatId}.yaml`);
-    const chatContent = await readFile(chatFile, "utf8");
-    const { meta, messages } = yaml.parse(chatContent) as {
-      meta: ChatMeta;
-      messages: ChatMessage[];
-    };
+  get rolling(): RollingSummaryCommands {
+    return this.rollingCommands;
+  }
 
-    const chat = new Chat(
-      meta,
-      kb,
-      messages,
-      Chat.buildParentChildMap(messages),
+  get(messageId: string): string | null {
+    const message = this.chat.message.get(messageId);
+    if (!message) return null;
+
+    const metadata = this.kb.metadata.get(this.chat.message.ref(messageId));
+    return metadata?.summary?.summary || null;
+  }
+
+  set(messageId: string, summary: Summary): void {
+    const ref = this.chat.message.ref(messageId);
+    this.kb.metadata.set(ref);
+    this.kb.metadata.addSummary(ref, summary);
+  }
+}
+
+class RollingSummaryCommands {
+  constructor(
+    private chat: Chat,
+    private kb: KnowledgeBase,
+  ) {}
+
+  get(messageId: string): string | null {
+    const thread = this.chat.message.getThread(messageId);
+    if (!thread) throw new Error(`Thread from ${messageId} not found`);
+
+    const metadata = this.kb.metadata.get(
+      this.chat.message.ref(thread[0].id, messageId),
     );
-
-    return chat;
+    return metadata?.summary?.summary || null;
   }
 
-  private async save(): Promise<void> {
-    const chatFile = join(this.kb.path.chats, `${this.meta.id}.yaml`);
-    await writeFile(
-      chatFile,
-      yaml.stringify({
-        meta: this.meta,
-        messages: this.messages,
-      }),
-    );
+  set(messageId: string, summary: Summary): void {
+    const thread = this.chat.message.getThread(messageId);
+    if (!thread) throw new Error(`Thread from ${messageId} not found`);
+
+    const ref = this.chat.message.ref(thread[0].id, messageId);
+    this.kb.metadata.set(ref); // only sets metadata if it doesn't exist
+    this.kb.metadata.addSummary(ref, summary);
   }
-
-  get message() {
-    return {
-      add: async (content: string, sender: string, parentId?: string) => {
-        if (parentId && !this.messages.find((m) => m.id === parentId)) {
-          throw new Error(`Parent message ${parentId} not found`);
-        }
-
-        const message: ChatMessage = {
-          id: parentId ? hashify(parentId + content) : hashify(content),
-          parentId: parentId || null,
-          sender,
-          timestampUnixMs: Date.now(),
-          content,
-        };
-
-        this.messages.push(message);
-
-        if (parentId) {
-          let children = this.parentChildMap.get(parentId);
-          if (!children) {
-            children = new Set();
-            this.parentChildMap.set(parentId, children);
-          }
-          children.add(message.id);
-        }
-
-        await this.save();
-        return message;
-      },
-
-      get: (messageId: string): ChatMessage | null => {
-        return this.messages.find((m) => m.id === messageId) || null;
-      },
-
-      getThread: (messageId: string): ChatMessage[] | null => {
-        const message = this.messages.find((m) => m.id === messageId);
-        if (!message) return null;
-
-        const thread: ChatMessage[] = [];
-        let current: ChatMessage | undefined = message;
-
-        while (current) {
-          thread.unshift(current);
-          current = current.parentId
-            ? this.messages.find((m) => m.id === current?.parentId)
-            : undefined;
-        }
-
-        return thread;
-      },
-
-      getChildren: (messageId: string): ChatMessage[] => {
-        const children = this.parentChildMap.get(messageId);
-        if (!children) return [];
-
-        return this.messages.filter((msg) => children.has(msg.id));
-      },
-    };
-  }
-
-  get summary() {
-    return {
-      get: (messageId: string): string | null => {
-        const message = this.message.get(messageId);
-        if (!message) return null;
-
-        const metadata = this.kb.metadata.get(this.messageRef(messageId));
-        return metadata?.summary?.summary || null;
-      },
-
-      getRolling: (messageId: string): string | null => {
-        const message = this.message.get(messageId);
-        if (!message) return null;
-
-        const thread = this.message.getThread(messageId);
-        if (!thread) return null;
-
-        const metadata = this.kb.metadata.get(
-          this.rangeRef(thread[0].id, messageId),
-        );
-        return metadata?.summary?.summary || null;
-      },
-
-      ensure: async (messageId: string): Promise<string> => {
-        const message = this.message.get(messageId);
-        if (!message) throw new Error(`Message ${messageId} not found`);
-
-        const ref = this.messageRef(messageId);
-        let metadata = this.kb.metadata.get(ref);
-
-        if (!metadata?.summary) {
-          // TODO: Generate summary using summarizer
-          throw new Error("Summary generation not implemented");
-        }
-
-        return metadata.summary.summary;
-      },
-
-      ensureRolling: async (messageId: string): Promise<string> => {
-        const message = this.message.get(messageId);
-        if (!message) throw new Error(`Message ${messageId} not found`);
-
-        const thread = this.message.getThread(messageId);
-        if (!thread) throw new Error("Failed to get message thread");
-
-        const ref = this.rangeRef(thread[0].id, messageId);
-        let metadata = this.kb.metadata.get(ref);
-
-        if (!metadata?.summary) {
-          // TODO: Generate rolling summary using summarizer
-          throw new Error("Rolling summary generation not implemented");
-        }
-
-        return metadata.summary.summary;
-      },
-    };
-  }
-}
-
-export interface ChatMessage {
-  id: string;
-  parentId: string | null;
-  sender: string;
-  timestampUnixMs: number;
-  content: string;
-}
-
-export interface ChatMeta {
-  id: string;
-  config: ChatConfig;
-}
-
-export interface ChatConfig {
-  summarize: boolean;
-  summaryInterval: number;
 }
