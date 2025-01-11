@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { LLMClient, QueryResponse } from "./common.js";
+import type { Message } from "./message.js";
 
 export class DeepSeekClient implements LLMClient {
   private client: OpenAI;
@@ -16,18 +17,22 @@ export class DeepSeekClient implements LLMClient {
   }
 
   private async sendMessage(
-    content: string,
+    message: string | Message[],
     model: string,
   ): Promise<QueryResponse> {
+    const messages: OpenAI.ChatCompletionMessageParam[] =
+      typeof message === "string"
+        ? [{ role: "user", content: message }]
+        : message.map((m) => ({
+            role: m.role === "user" ? "user" : "assistant",
+            content: m.content,
+          }));
+
     const completion = await this.client.chat.completions.create({
       model,
-      messages: [
-        {
-          role: "user",
-          content,
-        },
-      ],
+      messages,
     });
+
     const response = completion.choices[0].message.content;
     if (response === null) throw new Error(`No response from DeepSeek API`);
 
@@ -40,11 +45,11 @@ export class DeepSeekClient implements LLMClient {
     };
   }
 
-  async cheapQuery(content: string): Promise<QueryResponse> {
-    return this.sendMessage(content, this.cheapModel);
+  async cheapQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.sendMessage(message, this.cheapModel);
   }
 
-  async qualityQuery(content: string): Promise<QueryResponse> {
-    return this.sendMessage(content, this.qualityModel);
+  async qualityQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.sendMessage(message, this.qualityModel);
   }
 }

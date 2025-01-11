@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-
-import { LLMClient, QueryResponse } from "./common.js";
+import { LLMClient, QueryResponse } from "./client.js";
+import type { Message } from "./message.js";
 
 export class ClaudeClient implements LLMClient {
   private client: Anthropic;
@@ -14,21 +14,24 @@ export class ClaudeClient implements LLMClient {
   }
 
   private async sendMessage(
-    content: string,
+    message: string | Message[],
     model: string,
   ): Promise<QueryResponse> {
-    const message = await this.client.messages.create({
+    const messages: Anthropic.MessageParam[] =
+      typeof message === "string"
+        ? [{ role: "user", content: message }]
+        : message.map((m) => ({
+            role: m.role === "user" ? "user" : "assistant",
+            content: m.content,
+          }));
+
+    const response = await this.client.messages.create({
       model,
       max_tokens: 4096,
-      messages: [
-        {
-          role: "user",
-          content,
-        },
-      ],
+      messages,
     });
 
-    const contentPart = message.content[0];
+    const contentPart = response.content[0];
     if (contentPart.type !== "text") {
       throw new Error(
         `Unexpected response type from Claude API: ${JSON.stringify(contentPart, null, 2)}`,
@@ -38,18 +41,18 @@ export class ClaudeClient implements LLMClient {
     return {
       content: contentPart.text,
       tokenUsage: {
-        inputTokens: message.usage.input_tokens,
-        outputTokens: message.usage.output_tokens,
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
       },
     };
   }
 
-  async cheapQuery(content: string): Promise<QueryResponse> {
-    return this.sendMessage(content, this.cheapModel);
+  async cheapQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.sendMessage(message, this.cheapModel);
   }
 
-  async qualityQuery(content: string): Promise<QueryResponse> {
-    return this.sendMessage(content, this.qualityModel);
+  async qualityQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.sendMessage(message, this.qualityModel);
   }
 }
 
