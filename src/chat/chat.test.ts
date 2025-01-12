@@ -1,179 +1,121 @@
 import { expect } from "chai";
-import { mkdir, rm } from "fs/promises";
-import { existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { KnowledgeBase } from "../knowledge/index.js";
-import { Chat, ChatConfig } from "./chat.js";
+import { Chat, saveChat, loadChat } from "./chat.js";
+import { TestLLMClient } from "../test/llm-client.mock.js";
 import { LLMClient } from "../llm/index.js";
+import { mkdir } from "fs/promises";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
-describe.only("Chat", () => {
-  const testDir = join(__dirname, "temp", "chat-test");
-  let kb: KnowledgeBase;
+describe("Chat", () => {
+  const tempDir = join(__dirname, "temp");
   let llm: LLMClient;
   let chat: Chat;
 
-  const defaultConfig: ChatConfig = {
-    summarize: true,
-    summaryInterval: 3,
-  };
-
-  async function setupTestDir() {
-    if (existsSync(testDir)) {
-      await rm(testDir, { recursive: true });
-    }
-    await mkdir(testDir, { recursive: true });
-
-    const config = {
-      watch_directories: [],
-    };
-
-    return await KnowledgeBase.create(config, testDir, {} as any); // Mock LLM for testing
-  }
-
   beforeEach(async () => {
-    kb = await setupTestDir();
-    chat = await Chat.create(kb, llm, defaultConfig);
-  });
-
-  afterEach(async () => {
-    if (kb) {
-      kb.cleanup();
-    }
-    if (existsSync(testDir)) {
-      await rm(testDir, { recursive: true });
-    }
+    llm = new TestLLMClient();
+    chat = Chat.create(llm);
+    await mkdir(tempDir, { recursive: true });
   });
 
   describe("Message Management", () => {
-    it("should add root message correctly", async () => {
-      const content = "Hello, world!";
-      const message = chat.message.add(content, "user");
+    it("should add messages in correct sequence", async () => {
+      const resp1 = await chat.sendMessage("First message");
+      const user1 = chat.getMessage(resp1.parent_id!);
 
-      expect(message).to.have.property("content", content);
-      expect(message).to.have.property("sender", "user");
-      expect(message.parentId).to.be.null;
+      expect(user1?.content, "First user message content").to.equal(
+        "First message",
+      );
+      expect(resp1.role, "First response should be assistant").to.equal(
+        "assistant",
+      );
 
-      const retrieved = chat.message.get(message.id);
-      expect(retrieved).to.deep.equal(message);
+      const resp2 = await chat.sendMessage("Second message", user1?.id);
+      const user2 = chat.getMessage(resp2.parent_id!);
+
+      expect(
+        user2?.parent_id,
+        "Second user message should link to first response",
+      ).to.equal(resp1.id);
+      expect(
+        resp2.parent_id,
+        "Second response links to second user message",
+      ).to.equal(user2?.id);
     });
 
-    it("should add child message correctly", async () => {
-      const parent = chat.message.add("First message");
-      const child = chat.message.add("Third message", parent.id);
+    it("should handle multiple children", async () => {
+      const resp1 = await chat.sendMessage("First message");
+      const user1 = chat.getMessage(resp1.parent_id!);
+      const resp2 = await chat.retry(resp1.id);
 
-      expect(child.parentId).to.equal(parent.id);
-
-      const children = chat.message.getChildren(parent.id);
-      expect(children).to.not.be.null;
-      expect(children).to.have.lengthOf(1);
-      expect((children as any)[0]).to.deep.equal(child);
-    });
-
-    it("should handle multiple children for one parent", async () => {
-      const parent = chat.message.add("Parent message");
-      const child1 = chat.message.add("First response", parent.id);
-      const child2 = chat.message.add("Alternative response", parent.id);
-
-      const children = chat.message.getChildren(parent.id);
-      expect(children).to.not.be.null;
-      expect(children).to.have.lengthOf(2);
-      expect((children as any).map((c: any) => c.id)).to.include.members([
-        child1.id,
-        child2.id,
+      const children = chat.getChildren(user1!.id);
+      expect(
+        children.length,
+        "Original message should have both responses",
+      ).to.equal(2);
+      expect(children.map((c) => c.id)).to.include.members([
+        resp1.id,
+        resp2.id,
       ]);
     });
 
     it("should get complete thread correctly", async () => {
-      const msg1 = chat.message.add("First message");
-      const msg2 = chat.message.add("Second message", msg1.id);
-      const msg3 = chat.message.add("Third message", msg2.id);
+      const resp1 = await chat.sendMessage("First");
+      const user1 = chat.getMessage(resp1.parent_id!);
+      const resp2 = await chat.sendMessage("Second", user1?.id);
 
-      const thread = chat.message.getThread(msg3.id);
-      expect(thread).to.not.be.null;
-      expect(thread).to.have.lengthOf(3);
-      expect(thread?.map((m) => m.id)).to.deep.equal([
-        msg1.id,
-        msg2.id,
-        msg3.id,
-      ]);
+      const thread = chat.getThread(resp2.id);
+      const contents = thread.map((m) => m.content);
+      expect(contents).to.include.members(["First", "Second"]);
     });
 
-    it("should return null for non-existent messages", async () => {
-      expect(chat.message.get("nonexistent")).to.be.null;
-      expect(chat.message.getThread("nonexistent")).to.be.null;
-      expect(chat.message.getChildren("nonexistent")).to.be.empty;
+    it("should handle non-existent messages", () => {
+      expect(chat.getMessage("nonexistent"), "Message lookup").to.be.undefined;
+      expect(chat.getThread("nonexistent"), "Thread lookup").to.be.empty;
+      expect(chat.getChildren("nonexistent"), "Children lookup").to.be.empty;
     });
+  });
 
-    it("should throw error when adding message with non-existent parent", async () => {
-      expect(() => chat.message.add("Test message")).to.throw(
-        "Parent message nonexistent not found",
+  describe("Retry", () => {
+    it("should create new branch on retry", async () => {
+      const resp1 = await chat.sendMessage("Test message");
+      const resp2 = await chat.retry(resp1.id);
+
+      expect(resp2.parent_id, "Retry links to original user message").to.equal(
+        resp1.parent_id,
       );
+      expect(resp2.id, "Retry has unique ID").to.not.equal(resp1.id);
+    });
+
+    it("should reject retrying user messages", async () => {
+      const resp = await chat.sendMessage("Test message");
+      try {
+        await chat.retry(resp.parent_id!);
+        expect.fail("Should throw error");
+      } catch (error: any) {
+        expect(error.message).to.include("assistant messages");
+      }
     });
   });
 
   describe("Persistence", () => {
-    it("should save and load chat correctly", async () => {
-      const msg1 = chat.message.add("Test message", "user");
-      const msg2 = chat.message.add("Response", msg1.id);
+    it("should maintain message structure", async () => {
+      const resp1 = await chat.sendMessage("First");
+      const user1 = chat.getMessage(resp1.parent_id!);
+      const resp2 = await chat.sendMessage("Second", user1?.id);
+      const user2 = chat.getMessage(resp2.parent_id!);
 
-      // Load the same chat
-      const loadedChat = await Chat.load(kb, llm, chat.meta.id);
+      await saveChat(chat, tempDir);
+      const loaded = await loadChat(join(tempDir, `${chat.id}.yaml`), llm);
 
-      // Verify messages
-      const loadedMsg1 = loadedChat.message.get(msg1.id);
-      const loadedMsg2 = loadedChat.message.get(msg2.id);
+      expect(loaded.id).to.equal(chat.id);
 
-      expect(loadedMsg1).to.deep.equal(msg1);
-      expect(loadedMsg2).to.deep.equal(msg2);
+      const loadedUser2 = loaded.getMessage(user2!.id);
+      expect(loadedUser2?.parent_id).to.equal(resp1.id);
 
-      // Verify relationships
-      const loadedChildren = loadedChat.message.getChildren(msg1.id);
-      expect(loadedChildren).to.have.lengthOf(1);
-      expect((loadedChildren as any)[0]).to.deep.equal(msg2);
-    });
-  });
-
-  describe("URL Generation", () => {
-    it("should generate correct URL formats", async () => {
-      const msg = chat.message.add("Test message", "user");
-
-      expect(chat.url()).to.match(
-        /^chat:\/\/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
-      );
-      expect(chat.message.url(msg.id)).to.equal(
-        `${chat.url()}/message/${msg.id}`,
-      );
-      expect(chat.message.url(null, msg.id)).to.equal(
-        `${chat.url()}/range/null/${msg.id}`,
-      );
-    });
-  });
-
-  describe("Summary", () => {
-    it("should return null for message summary when summarize is disabled", async () => {
-      const noSummaryChat = await Chat.create(kb, llm, {
-        ...defaultConfig,
-        summarize: false,
-      });
-      const msg = noSummaryChat.message.add("Test message", "user");
-
-      const summary = chat.summary.get(msg.id);
-      expect(summary).to.be.null;
-    });
-
-    it("should return null for rolling summary when summarize is disabled", async () => {
-      const noSummaryChat = await Chat.create(kb, llm, {
-        ...defaultConfig,
-        summarize: false,
-      });
-      const msg = noSummaryChat.message.add("Test message", "user");
-
-      const summary = noSummaryChat.summary.rolling.get(msg.id);
-      expect(summary).to.be.null;
+      const loadedResp2 = loaded.getMessage(resp2.id);
+      expect(loadedResp2?.parent_id).to.equal(user2?.id);
     });
   });
 });
