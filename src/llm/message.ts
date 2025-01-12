@@ -29,7 +29,7 @@ export class Message {
 }
 
 export class Messages {
-  private messages: Map<string, Message> = new Map();
+  private _messages: Map<string, Message> = new Map();
   private children: Map<string, Set<string>> = new Map();
 
   constructor(messages: Message[] = []) {
@@ -37,7 +37,7 @@ export class Messages {
   }
 
   add(message: Message): void {
-    this.messages.set(message.id, message);
+    this._messages.set(message.id, message);
 
     if (message.parent_id) {
       if (!this.children.has(message.parent_id)) {
@@ -48,7 +48,7 @@ export class Messages {
   }
 
   remove(id: string): void {
-    const message = this.messages.get(id);
+    const message = this._messages.get(id);
     if (!message) return;
 
     // Remove from children map if it's a child
@@ -64,30 +64,30 @@ export class Messages {
 
     // Remove its children entries and the message itself
     this.children.delete(id);
-    this.messages.delete(id);
+    this._messages.delete(id);
   }
 
   get(id: string): Message | undefined {
-    return this.messages.get(id);
+    return this._messages.get(id);
   }
 
   getParent(id: string): Message | undefined {
-    const message = this.messages.get(id);
+    const message = this._messages.get(id);
     return message?.parent_id
-      ? this.messages.get(message.parent_id)
+      ? this._messages.get(message.parent_id)
       : undefined;
   }
 
   getChildren(id?: string): Message[] {
     if (!id) {
-      return Array.from(this.messages.values()).filter((m) => !m.parent_id);
+      return Array.from(this._messages.values()).filter((m) => !m.parent_id);
     }
     const childIds = this.children.get(id) || new Set();
-    return Array.from(childIds).map((id) => this.messages.get(id)!);
+    return Array.from(childIds).map((id) => this._messages.get(id)!);
   }
 
   getSiblings(id: string): Message[] {
-    const message = this.messages.get(id);
+    const message = this._messages.get(id);
     if (!message?.parent_id) return [];
 
     return this.getChildren(message.parent_id).filter((m) => m.id !== id);
@@ -95,15 +95,19 @@ export class Messages {
 
   getThread(id: string): Message[] {
     const thread: Message[] = [];
-    let current = this.messages.get(id);
+    let current = this._messages.get(id);
 
     while (current) {
       thread.unshift(current);
       current = current.parent_id
-        ? this.messages.get(current.parent_id)
+        ? this._messages.get(current.parent_id)
         : undefined;
     }
 
     return thread;
+  }
+
+  get messages(): Message[] {
+    return Array.from(this._messages.values());
   }
 }

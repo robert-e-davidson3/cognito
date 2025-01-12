@@ -1,6 +1,6 @@
 import { mkdir, writeFile, readFile, readdir } from "fs/promises";
 import { join } from "path";
-import type { LLMClient } from "../llm/common.js";
+import { LLMClient } from "../llm/index.js";
 import type {
   MaxChunkCharacters,
   TimeRange,

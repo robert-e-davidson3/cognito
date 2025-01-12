@@ -1,5 +1,5 @@
 import type { DeveloperImpact, DeveloperAnalysis } from "./types.js";
-import type { LLMClient } from "../llm/common.js";
+import { LLMClient } from "../llm/index.js";
 import {
   withRetry,
   evaluateRateLimit,

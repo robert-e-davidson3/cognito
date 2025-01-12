@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { LLMClient, QueryResponse } from "./common.js";
+import { LLMClient, QueryResponse } from "./client.js";
 import type { Message } from "./message.js";
 
 export class DeepSeekClient implements LLMClient {

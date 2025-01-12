@@ -1,4 +1,4 @@
-import type { LLMClient } from "../llm/common.js";
+import { LLMClient } from "../llm/index.js";
 import type {
   CommitInfo,
   DeveloperImpact,
