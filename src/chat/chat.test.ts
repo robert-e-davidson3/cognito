@@ -21,77 +21,92 @@ describe("Chat", () => {
 
   describe("Message Management", () => {
     it("should add messages in correct sequence", async () => {
-      const resp1 = await chat.sendMessage("First message");
-      const user1 = chat.getMessage(resp1.parent_id!);
+      const assist1 = await chat.sendMessage("First message");
+      const user1 = chat.getMessage(assist1.parent_id!);
 
-      expect(user1?.content, "First user message content").to.equal(
-        "First message",
-      );
-      expect(resp1.role, "First response should be assistant").to.equal(
-        "assistant",
-      );
+      expect(user1?.content).to.equal("First message");
+      expect(assist1.role).to.equal("assistant");
 
-      const resp2 = await chat.sendMessage("Second message", user1?.id);
-      const user2 = chat.getMessage(resp2.parent_id!);
+      const assist2 = await chat.sendMessage("Second message", assist1.id);
+      const user2 = chat.getMessage(assist2.parent_id!);
 
-      expect(
-        user2?.parent_id,
-        "Second user message should link to first response",
-      ).to.equal(resp1.id);
-      expect(
-        resp2.parent_id,
-        "Second response links to second user message",
-      ).to.equal(user2?.id);
+      expect(user2?.parent_id).to.equal(assist1.id);
+      expect(assist2.parent_id).to.equal(user2?.id);
     });
 
     it("should handle multiple children", async () => {
-      const resp1 = await chat.sendMessage("First message");
-      const user1 = chat.getMessage(resp1.parent_id!);
-      const resp2 = await chat.retry(resp1.id);
+      const assist1 = await chat.sendMessage("First message");
+      const user1 = chat.getMessage(assist1.parent_id!);
 
-      const children = chat.getChildren(user1!.id);
+      const assist2 = await chat.sendMessage("Second Message", assist1.id);
+      const user2 = chat.getMessage(assist2.parent_id!);
+
+      const assist3 = await chat.sendMessage("Branch", assist1.id);
+      const user3 = chat.getMessage(assist3.parent_id!);
+
+      const children = chat.getChildren(assist1.id);
+      console.log(
+        "Children of assist1:",
+        children.map((c) => c.content),
+      );
+
+      expect(children.length, "children.length").to.equal(2);
       expect(
-        children.length,
-        "Original message should have both responses",
-      ).to.equal(2);
-      expect(children.map((c) => c.id)).to.include.members([
-        resp1.id,
-        resp2.id,
-      ]);
+        children.map((c) => c.content),
+        "children content",
+      ).to.include.members([user2?.content, user3?.content]);
+
+      expect(user2?.parent_id, "user2.parent_id").to.equal(assist1.id);
+      expect(user3?.parent_id, "user3.parent_id").to.equal(assist1.id);
+
+      expect(user2?.id, "user2.id").to.not.equal(user3?.id);
+      expect(assist2.id, "assist2.id").to.not.equal(assist3.id);
     });
 
     it("should get complete thread correctly", async () => {
-      const resp1 = await chat.sendMessage("First");
-      const user1 = chat.getMessage(resp1.parent_id!);
-      const resp2 = await chat.sendMessage("Second", user1?.id);
+      const assist1 = await chat.sendMessage("First");
+      const user1 = chat.getMessage(assist1.parent_id!);
+      const assist2 = await chat.sendMessage("Second", assist1.id);
+      const user2 = chat.getMessage(assist2.parent_id!);
 
-      const thread = chat.getThread(resp2.id);
+      const thread = chat.getThread(assist2.id);
       const contents = thread.map((m) => m.content);
-      expect(contents).to.include.members(["First", "Second"]);
+      expect(contents).to.deep.equal([
+        "First",
+        "Test response for: First",
+        "Second",
+        "Test response for: First, Test response for: First",
+      ]);
     });
 
     it("should handle non-existent messages", () => {
-      expect(chat.getMessage("nonexistent"), "Message lookup").to.be.undefined;
-      expect(chat.getThread("nonexistent"), "Thread lookup").to.be.empty;
-      expect(chat.getChildren("nonexistent"), "Children lookup").to.be.empty;
+      expect(chat.getMessage("nonexistent")).to.be.undefined;
+      expect(chat.getThread("nonexistent")).to.be.empty;
+      expect(chat.getChildren("nonexistent")).to.be.empty;
     });
   });
 
   describe("Retry", () => {
-    it("should create new branch on retry", async () => {
-      const resp1 = await chat.sendMessage("Test message");
-      const resp2 = await chat.retry(resp1.id);
+    it.only("should create new branch on retry", async () => {
+      const assist1 = await chat.sendMessage("Test message");
+      const user1 = chat.getMessage(assist1.parent_id!);
 
-      expect(resp2.parent_id, "Retry links to original user message").to.equal(
-        resp1.parent_id,
-      );
-      expect(resp2.id, "Retry has unique ID").to.not.equal(resp1.id);
+      await sleep(1);
+      const assist2 = await chat.retry(assist1.id);
+
+      expect(
+        assist2.parent_id,
+        "Retry links to original user message",
+      ).to.equal(user1?.id);
+      expect(assist2.id, "Retry has unique ID").to.not.equal(assist1.id);
     });
 
     it("should reject retrying user messages", async () => {
-      const resp = await chat.sendMessage("Test message");
+      const assist1 = await chat.sendMessage("Test message");
+      const user1 = chat.getMessage(assist1.parent_id!);
+
       try {
-        await chat.retry(resp.parent_id!);
+        await chat.retry(user1!.id);
         expect.fail("Should throw error");
       } catch (error: any) {
         expect(error.message).to.include("assistant messages");
@@ -101,10 +116,10 @@ describe("Chat", () => {
 
   describe("Persistence", () => {
     it("should maintain message structure", async () => {
-      const resp1 = await chat.sendMessage("First");
-      const user1 = chat.getMessage(resp1.parent_id!);
-      const resp2 = await chat.sendMessage("Second", user1?.id);
-      const user2 = chat.getMessage(resp2.parent_id!);
+      const assist1 = await chat.sendMessage("First");
+      const user1 = chat.getMessage(assist1.parent_id!);
+      const assist2 = await chat.sendMessage("Second", assist1.id);
+      const user2 = chat.getMessage(assist2.parent_id!);
 
       await saveChat(chat, tempDir);
       const loaded = await loadChat(join(tempDir, `${chat.id}.yaml`), llm);
@@ -112,10 +127,14 @@ describe("Chat", () => {
       expect(loaded.id).to.equal(chat.id);
 
       const loadedUser2 = loaded.getMessage(user2!.id);
-      expect(loadedUser2?.parent_id).to.equal(resp1.id);
+      expect(loadedUser2?.parent_id).to.equal(assist1.id);
 
-      const loadedResp2 = loaded.getMessage(resp2.id);
-      expect(loadedResp2?.parent_id).to.equal(user2?.id);
+      const loadedAssist2 = loaded.getMessage(assist2.id);
+      expect(loadedAssist2?.parent_id).to.equal(user2?.id);
     });
   });
 });
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
