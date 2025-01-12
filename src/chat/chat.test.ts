@@ -87,7 +87,7 @@ describe("Chat", () => {
   });
 
   describe("Retry", () => {
-    it.only("should create new branch on retry", async () => {
+    it("should create new branch on retry", async () => {
       const assist1 = await chat.sendMessage("Test message");
       const user1 = chat.getMessage(assist1.parent_id!);
 
