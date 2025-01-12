@@ -1,4 +1,4 @@
-import type { LLMClient, QueryResponse } from "../llm/index.js";
+import type { LLMClient, QueryResponse, Message } from "../llm/index.js";
 
 export class TestLLMClient implements LLMClient {
   readonly cheapModel = "test-cheap";
@@ -8,26 +8,24 @@ export class TestLLMClient implements LLMClient {
   public qualityQueries: string[] = [];
   public mockResponses: Map<string, string> = new Map();
 
-  async cheapQuery(content: string): Promise<QueryResponse> {
-    this.cheapQueries.push(content);
-    return {
-      content:
-        this.mockResponses.get(content) || `Test response for: ${content}`,
-      tokenUsage: {
-        inputTokens: content.length,
-        outputTokens: 20,
-      },
-    };
+  async cheapQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.generateResponse(message);
   }
 
-  async qualityQuery(content: string): Promise<QueryResponse> {
-    this.qualityQueries.push(content);
+  async qualityQuery(message: string | Message[]): Promise<QueryResponse> {
+    return this.generateResponse(message);
+  }
+
+  private generateResponse(message: string | Message[]): QueryResponse {
+    const content =
+      typeof message === "string"
+        ? message
+        : message.map((m) => m.content).join(", ");
     return {
-      content:
-        this.mockResponses.get(content) || `Test response for: ${content}`,
+      content: `Test response for: ${content}`,
       tokenUsage: {
-        inputTokens: content.length,
-        outputTokens: 20,
+        inputTokens: 10,
+        outputTokens: 10,
       },
     };
   }
