@@ -1,7 +1,7 @@
 # Cognito Project Context
 
 ## Vision
-Create a personal productivity tool that enhances human capability by intelligently managing information context and relationships. The system acts as a bridge between human thought processes and digital information, making it easier to maintain context, discover connections, and focus on what matters.
+Create a personal productivity tool that enhances human capability by intelligently managing information context and relationships. The system acts as a bridge between human thought processes and digital information, making it easier to maintain context, discover connections, and focus.
 
 The system leverages a hierarchical approach to AI, using lightweight models for initial filtering and relationship discovery, while reserving powerful models for deeper analysis and generation. This strategic use of AI capabilities ensures maximum effectiveness while maintaining reasonable costs.
 

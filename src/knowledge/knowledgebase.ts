@@ -1,3 +1,23 @@
+/*
+KnowledgeBase is a store of information used by AI and humans to guide action.
+AI agents use it as their source of specialist knowledge and instruction.
+Humans use it for a few purposes:
+1. To control the AI agents.
+2. As a store of personal knowledge (notes, etc) with AI-assisted organization.
+
+KnowledgeBase manages a directory and the files therein.
+Personal documents etc may be stored in one of the subdirectories but KB may
+watch other directories and files as well.
+KB also manages "virtual" directories by pretending that databases, APIs, etc
+are directories and their contents are files or subdirectories.
+
+Chats and AI agents may use documents and excerpts of documents for context.
+Full documents can be any text or image.
+Excerpts are derived in various specific ways, like `jq` for json or using the
+symbol table to identify specific functions or other semantic structures in
+code.
+*/
+
 import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
