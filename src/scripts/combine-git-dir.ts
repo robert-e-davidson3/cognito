@@ -25,6 +25,10 @@ function getGitignore(directory: string): Ignore {
   return ig;
 }
 
+function bytesToKB(bytes: number): string {
+  return (bytes / 1024).toFixed(2);
+}
+
 function listFilesInPath(currentPath: string): string[] {
   const files: string[] = [];
   const items = fs.readdirSync(currentPath);
@@ -82,10 +86,13 @@ function combineFiles(baseDir: string, files: string[]): string {
         : path.join(baseDir, filePath);
       const relativePath = path.relative(baseDir, fullPath);
       const content = fs.readFileSync(fullPath, "utf8");
-      combined.push(`\n<file path='${relativePath}'>\n${content}\n</file>\n`);
+      const stats = fs.statSync(fullPath);
+      combined.push(
+        `\n<file path='${relativePath}' size='${bytesToKB(stats.size)} KB'>\n${content}\n</file>\n`,
+      );
     } catch (e) {
       combined.push(
-        `\n<file path='${filePath}' error='Failed to read file: ${e}'/>\n`,
+        `\n<file path='${filePath}' size='0.00 KB' error='Failed to read file: ${e}'/>\n`,
       );
     }
   }
