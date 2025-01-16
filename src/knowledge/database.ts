@@ -85,15 +85,22 @@ export class DocumentHandler {
 
   all(): DocumentRef[] {
     return this.db
-      .prepare<[], { url: string }>("SELECT url FROM Document")
+      .prepare<[], { url: string; access?: string }>(
+        "SELECT url, access FROM Document",
+      )
       .all()
-      .map((row) => ({ url: row.url }));
+      .map((row) =>
+        row.access ? { url: row.url, access: row.access } : { url: row.url },
+      );
   }
 
-  add(url: string) {
+  add(url: string, access?: string) {
     this.db
-      .prepare<[string], void>(`INSERT INTO Document (url) VALUES (?)`)
-      .run(url);
+      .prepare<
+        [string, string | null],
+        void
+      >(`INSERT INTO Document (url, access) VALUES (?, ?)`)
+      .run(url, access || null);
   }
 }
 
@@ -102,58 +109,50 @@ export class VersionHandler {
 
   get(url: string, timestamp: number): (DocumentRef & Versioned) | null {
     return this.db.transaction(() => {
-      const doc = this.db
-        .prepare<
-          [string],
-          { id: number }
-        >("SELECT id FROM Document WHERE url = ?")
-        .get(url);
-      if (!doc) return null;
-      const ver = this.db
-        .prepare<
-          [number, number],
-          { hash: string }
-        >(`SELECT hash FROM DocumentVersion WHERE document_id = ? AND timestamp = ?`)
-        .get(doc.id, timestamp);
-      if (!ver) return null;
-      return { url, hash: ver.hash, timestamp };
+      const result = this.db
+        .prepare<[string, number], { hash: string; timestamp: number }>(
+          `SELECT v.hash, v.timestamp 
+           FROM Document d
+           JOIN DocumentVersion v ON v.document_id = d.id
+           WHERE d.url = ? AND v.timestamp = ?`,
+        )
+        .get(url, timestamp);
+
+      if (!result) return null;
+      return { url, hash: result.hash, timestamp: result.timestamp };
     })();
   }
 
-  // Hashes are not unique but may be used to find a particular past version.
   getAllByHash(url: string, hash: string): (DocumentRef & Versioned)[] | null {
     return this.db.transaction(() => {
-      const doc = this.db
-        .prepare<
-          [string],
-          { id: number }
-        >("SELECT id FROM Document WHERE url = ?")
-        .get(url);
-      if (!doc) return null;
-      return this.db
-        .prepare<[number, string], { timestamp: number }>(
-          `SELECT timestamp FROM DocumentVersion WHERE document_id = ? AND hash = ?`,
+      const results = this.db
+        .prepare<[string, string], { timestamp: number }>(
+          `SELECT v.timestamp
+           FROM Document d
+           JOIN DocumentVersion v ON v.document_id = d.id
+           WHERE d.url = ? AND v.hash = ?`,
         )
-        .all(doc.id, hash)
-        .map(({ timestamp }) => ({ url, hash, timestamp }));
+        .all(url, hash);
+
+      if (results.length === 0) return null;
+      return results.map(({ timestamp }) => ({ url, hash, timestamp }));
     })();
   }
 
   all(url: string): (DocumentRef & Versioned)[] | null {
     return this.db.transaction(() => {
-      const doc = this.db
-        .prepare<
-          [string],
-          { id: number }
-        >("SELECT id FROM Document WHERE url = ?")
-        .get(url);
-      if (!doc) return null;
-      return this.db
-        .prepare<[number], { hash: string; timestamp: number }>(
-          `SELECT hash, timestamp FROM DocumentVersion WHERE document_id = ? ORDER BY timestamp DESC`,
+      const results = this.db
+        .prepare<[string], { hash: string; timestamp: number }>(
+          `SELECT v.hash, v.timestamp
+           FROM Document d
+           JOIN DocumentVersion v ON v.document_id = d.id
+           WHERE d.url = ?
+           ORDER BY v.timestamp DESC`,
         )
-        .all(doc.id)
-        .map(({ hash, timestamp }) => ({ url, hash, timestamp }));
+        .all(url);
+
+      if (results.length === 0) return null;
+      return results.map(({ hash, timestamp }) => ({ url, hash, timestamp }));
     })();
   }
 }
@@ -165,8 +164,9 @@ export class ExcerptHandler {
     const result = this.db
       .prepare<[string, string], { selector: string }>(
         `SELECT e.selector
-         FROM Excerpt e
-         JOIN DocumentVersion d ON e.version_id = d.id
+         FROM Document d
+         JOIN DocumentVersion v ON v.document_id = d.id
+         JOIN Excerpt e ON e.version_id = v.id
          WHERE d.url = ? AND e.selector = ?`,
       )
       .get(url, selector);
@@ -178,7 +178,11 @@ export class ExcerptHandler {
   all(url: string): ExcerptRef[] {
     return this.db
       .prepare<[string], { selector: string }>(
-        `SELECT selector FROM Excerpt WHERE document_url = ?`,
+        `SELECT DISTINCT e.selector
+         FROM Document d
+         JOIN DocumentVersion v ON v.document_id = d.id
+         JOIN Excerpt e ON e.version_id = v.id
+         WHERE d.url = ?`,
       )
       .all(url)
       .map((row) => ({ doc: { url }, selector: row.selector }));
@@ -201,31 +205,35 @@ export class EmbeddingHandler {
       created_at: number;
     };
 
-    let where = `WHERE d.url = ? AND ex.selector = ?`;
-    if (isVersioned(ref)) where += ` AND dv.timestamp = ?`;
+    let query = `
+      SELECT 
+        e.vector,
+        e.model,
+        e.created_at,
+        pd.url as prompt_url,
+        pv.hash as prompt_hash,
+        pv.timestamp as prompt_timestamp
+      FROM Document d
+      JOIN DocumentVersion dv ON dv.document_id = d.id
+      JOIN Excerpt ex ON ex.version_id = dv.id
+      JOIN Embedding e ON e.excerpt_id = ex.id
+      JOIN DocumentVersion pv ON pv.id = e.prompt
+      JOIN Document pd ON pd.id = pv.document_id
+      WHERE d.url = ? AND ex.selector = ?`;
 
-    const query = `SELECT 
-           e.vector,
-           e.model,
-           e.created_at,
-           pd.url as prompt_url,
-           pv.hash as prompt_hash,
-           pv.timestamp as prompt_timestamp
-         FROM Embedding e
-         JOIN Excerpt ex ON ex.id = e.excerpt_id
-         JOIN DocumentVersion d ON d.id = ex.version_id
-         JOIN DocumentVersion pv ON pv.id = e.prompt
-         JOIN Document pd ON pd.id = pv.document_id
-         ${where}
-         ORDER BY dv.timestamp DESC, e.created_at DESC`;
+    if (isVersioned(ref)) {
+      query += ` AND dv.timestamp = ?`;
+    }
+    query += ` ORDER BY dv.timestamp DESC, e.created_at DESC`;
 
-    const rows = isVersioned(ref)
-      ? this.db
-          .prepare<[string, string, number], QueryResult>(query)
-          .all(url, selector, ref.timestamp)
-      : this.db
-          .prepare<[string, string], QueryResult>(query)
-          .all(url, selector);
+    const params: (string | number)[] = [url, selector];
+    if (isVersioned(ref)) {
+      params.push(ref.timestamp);
+    }
+
+    const rows = this.db
+      .prepare<typeof params, QueryResult>(query)
+      .all(...params);
 
     return rows.map((row) => ({
       vector: Array.from(new Float64Array(row.vector.buffer)),
@@ -251,7 +259,8 @@ export class EmbeddingHandler {
         >(
           `SELECT e.id as excerpt_id, pv.id as prompt_id
            FROM Document d
-           JOIN Excerpt e ON e.document_id = d.id
+           JOIN DocumentVersion dv ON dv.document_id = d.id
+           JOIN Excerpt e ON e.version_id = dv.id
            JOIN Document pd ON pd.url = ?
            JOIN DocumentVersion pv ON pv.document_id = pd.id AND pv.timestamp = ?
            WHERE d.url = ? AND e.selector = ?`,
@@ -284,7 +293,8 @@ export class EmbeddingHandler {
         .prepare<[string, string], { excerpt_id: number }>(
           `SELECT e.id as excerpt_id
            FROM Document d
-           JOIN Excerpt e ON e.document_id = d.id
+           JOIN DocumentVersion dv ON dv.document_id = d.id
+           JOIN Excerpt e ON e.version_id = dv.id
            WHERE d.url = ? AND e.selector = ?`,
         )
         .get(url, selector);
@@ -314,32 +324,35 @@ export class SummaryHandler {
       created_at: number;
     };
 
-    let where = `WHERE d.url = ? AND ex.selector = ?`;
-    if (isVersioned(ref)) where += ` AND dv.timestamp = ?`;
+    let query = `
+      SELECT 
+        s.summary,
+        s.model,
+        s.created_at,
+        pd.url as prompt_url,
+        pv.hash as prompt_hash,
+        pv.timestamp as prompt_timestamp
+      FROM Document d
+      JOIN DocumentVersion dv ON dv.document_id = d.id
+      JOIN Excerpt e ON e.version_id = dv.id
+      JOIN Summary s ON s.excerpt_id = e.id
+      JOIN DocumentVersion pv ON pv.id = s.prompt
+      JOIN Document pd ON pd.id = pv.document_id
+      WHERE d.url = ? AND e.selector = ?`;
 
-    const query = `SELECT 
-           s.summary,
-           s.model,
-           s.created_at,
-           pd.url as prompt_url,
-           pv.hash as prompt_hash,
-           pv.timestamp as prompt_timestamp
-         FROM Summary s
-         JOIN Excerpt ex ON ex.id = s.excerpt_id
-         JOIN Document d ON d.id = ex.document_id
-         JOIN DocumentVersion dv ON dv.document_id = d.id
-         JOIN DocumentVersion pv ON pv.id = s.prompt
-         JOIN Document pd ON pd.id = pv.document_id
-         ${where}
-         ORDER BY dv.timestamp DESC, s.created_at DESC`;
+    if (isVersioned(ref)) {
+      query += ` AND dv.timestamp = ?`;
+    }
+    query += ` ORDER BY dv.timestamp DESC, s.created_at DESC`;
 
-    const rows = isVersioned(ref)
-      ? this.db
-          .prepare<[string, string, number], QueryResult>(query)
-          .all(url, selector, ref.timestamp)
-      : this.db
-          .prepare<[string, string], QueryResult>(query)
-          .all(url, selector);
+    const params: (string | number)[] = [url, selector];
+    if (isVersioned(ref)) {
+      params.push(ref.timestamp);
+    }
+
+    const rows = this.db
+      .prepare<typeof params, QueryResult>(query)
+      .all(...params);
 
     return rows.map((row) => ({
       summary: row.summary,
@@ -365,7 +378,8 @@ export class SummaryHandler {
         >(
           `SELECT e.id as excerpt_id, pv.id as prompt_id
            FROM Document d
-           JOIN Excerpt e ON e.document_id = d.id
+           JOIN DocumentVersion dv ON dv.document_id = d.id
+           JOIN Excerpt e ON e.version_id = dv.id
            JOIN Document pd ON pd.url = ?
            JOIN DocumentVersion pv ON pv.document_id = pd.id AND pv.timestamp = ?
            WHERE d.url = ? AND e.selector = ?`,
@@ -398,7 +412,8 @@ export class SummaryHandler {
         .prepare<[string, string], { excerpt_id: number }>(
           `SELECT e.id as excerpt_id
            FROM Document d
-           JOIN Excerpt e ON e.document_id = d.id
+           JOIN DocumentVersion dv ON dv.document_id = d.id
+           JOIN Excerpt e ON e.version_id = dv.id
            WHERE d.url = ? AND e.selector = ?`,
         )
         .get(url, selector);
