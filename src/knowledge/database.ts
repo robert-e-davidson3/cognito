@@ -166,7 +166,7 @@ export class ExcerptHandler {
       .prepare<[string, string], { selector: string }>(
         `SELECT e.selector
          FROM Excerpt e
-         JOIN Document d ON e.document_id = d.id
+         JOIN DocumentVersion d ON e.version_id = d.id
          WHERE d.url = ? AND e.selector = ?`,
       )
       .get(url, selector);
@@ -213,8 +213,7 @@ export class EmbeddingHandler {
            pv.timestamp as prompt_timestamp
          FROM Embedding e
          JOIN Excerpt ex ON ex.id = e.excerpt_id
-         JOIN Document d ON d.id = ex.document_id
-         JOIN DocumentVersion dv ON dv.document_id = d.id
+         JOIN DocumentVersion d ON d.id = ex.version_id
          JOIN DocumentVersion pv ON pv.id = e.prompt
          JOIN Document pd ON pd.id = pv.document_id
          ${where}

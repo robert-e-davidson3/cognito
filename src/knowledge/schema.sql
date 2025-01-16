@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS DocumentVersion (
     document_id INTEGER NOT NULL,
     hash TEXT NOT NULL,  -- Empty string indicates deletion
     timestamp INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-    FOREIGN KEY (document_id) REFERENCES Document(id),
+    FOREIGN KEY (document_id) REFERENCES Document(id) ON DELETE CASCADE,
     UNIQUE(document_id, timestamp)
 );
 CREATE INDEX IF NOT EXISTS idx_document_version_document_id ON DocumentVersion(document_id);
@@ -32,10 +32,10 @@ CREATE INDEX IF NOT EXISTS idx_document_version_hash ON DocumentVersion(hash);
 -- Excerpts are meaningful segments of documents
 CREATE TABLE IF NOT EXISTS Excerpt (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    document_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL,
     selector TEXT NOT NULL, -- Empty selector refers to entire document
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-    FOREIGN KEY (document_id) REFERENCES DocumentVersion(id),
+    FOREIGN KEY (version_id) REFERENCES DocumentVersion(id) ON DELETE CASCADE,
     UNIQUE(document_id, selector)
 );
 CREATE INDEX IF NOT EXISTS idx_excerpt_document_id ON Excerpt(document_id);
@@ -49,8 +49,8 @@ CREATE TABLE IF NOT EXISTS Embedding (
     model TEXT NOT NULL,
     prompt INTEGER NOT NULL, -- References prompt used for embedding
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-    FOREIGN KEY (excerpt_id) REFERENCES Excerpt(id),
-    FOREIGN KEY (prompt) REFERENCES Excerpt(id)
+    FOREIGN KEY (excerpt_id) REFERENCES Excerpt(id) ON DELETE CASCADE,
+    FOREIGN KEY (prompt) REFERENCES Excerpt(id), -- Do not delete on cascade
 );
 CREATE INDEX IF NOT EXISTS idx_embedding_excerpt_id ON Embedding(excerpt_id);
 
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS Summary (
     model TEXT NOT NULL,
     prompt INTEGER NOT NULL, -- References prompt used for summary
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-    FOREIGN KEY (excerpt_id) REFERENCES Excerpt(id),
-    FOREIGN KEY (prompt) REFERENCES Excerpt(id)
+    FOREIGN KEY (excerpt_id) REFERENCES Excerpt(id) ON DELETE CASCADE,
+    FOREIGN KEY (prompt) REFERENCES Excerpt(id) -- Do not delete on cascade
 );
 CREATE INDEX IF NOT EXISTS idx_summary_excerpt_id ON Summary(excerpt_id);
