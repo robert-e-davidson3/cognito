@@ -5,7 +5,6 @@ import {
   DocumentRef,
   Versioned,
   ExcerptRef,
-  isDocumentRef,
   urlOfRef,
   selectorOfRef,
   isVersioned,
@@ -221,23 +220,82 @@ export class EmbeddingHandler {
          ${where}
          ORDER BY dv.timestamp DESC, e.created_at DESC`;
 
-    const params = isVersioned(ref)
-      ? [url, selector, ref.timestamp]
-      : [url, selector];
+    const rows = isVersioned(ref)
+      ? this.db
+          .prepare<[string, string, number], QueryResult>(query)
+          .all(url, selector, ref.timestamp)
+      : this.db
+          .prepare<[string, string], QueryResult>(query)
+          .all(url, selector);
 
-    return this.db
-      .prepare<[string, string], QueryResult>(query)
-      .all(...params)
-      .map((row) => ({
-        vector: Array.from(new Float64Array(row.vector.buffer)),
-        model: row.model,
-        created_at: row.created_at,
-        prompt: {
-          url: row.prompt_url,
-          hash: row.prompt_hash,
-          timestamp: row.prompt_timestamp,
-        },
-      }));
+    return rows.map((row) => ({
+      vector: Array.from(new Float64Array(row.vector.buffer)),
+      model: row.model,
+      created_at: row.created_at,
+      prompt: {
+        url: row.prompt_url,
+        hash: row.prompt_hash,
+        timestamp: row.prompt_timestamp,
+      },
+    }));
+  }
+
+  add(ref: ContextRef, embedding: Embedding) {
+    const url = urlOfRef(ref);
+    const selector = selectorOfRef(ref);
+
+    this.db.transaction(() => {
+      const result = this.db
+        .prepare<
+          [string, number, string, string],
+          { excerpt_id: number; prompt_id: number }
+        >(
+          `SELECT e.id as excerpt_id, pv.id as prompt_id
+           FROM Document d
+           JOIN Excerpt e ON e.document_id = d.id
+           JOIN Document pd ON pd.url = ?
+           JOIN DocumentVersion pv ON pv.document_id = pd.id AND pv.timestamp = ?
+           WHERE d.url = ? AND e.selector = ?`,
+        )
+        .get(embedding.prompt.url, embedding.prompt.timestamp, url, selector);
+
+      if (!result) {
+        throw new Error(
+          `Document, excerpt, or prompt version not found for embedding`,
+        );
+      }
+
+      this.db
+        .prepare<[number, Buffer, string, number], void>(
+          `INSERT INTO Embedding (excerpt_id, vector, model, prompt)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(
+          result.excerpt_id,
+          Buffer.from(new Float64Array(embedding.vector).buffer),
+          embedding.model,
+          result.prompt_id,
+        );
+    })();
+  }
+
+  delete(url: string, selector: string = "") {
+    this.db.transaction(() => {
+      const result = this.db
+        .prepare<[string, string], { excerpt_id: number }>(
+          `SELECT e.id as excerpt_id
+           FROM Document d
+           JOIN Excerpt e ON e.document_id = d.id
+           WHERE d.url = ? AND e.selector = ?`,
+        )
+        .get(url, selector);
+
+      if (result) {
+        this.db
+          .prepare<[number], void>(`DELETE FROM Embedding WHERE excerpt_id = ?`)
+          .run(result.excerpt_id);
+      }
+    })();
   }
 }
 
@@ -258,7 +316,7 @@ export class SummaryHandler {
     };
 
     let where = `WHERE d.url = ? AND ex.selector = ?`;
-    if (isVersioned(ref)) where.concat(` AND dv.timestamp = ?`);
+    if (isVersioned(ref)) where += ` AND dv.timestamp = ?`;
 
     const query = `SELECT 
            s.summary,
@@ -276,19 +334,24 @@ export class SummaryHandler {
          ${where}
          ORDER BY dv.timestamp DESC, s.created_at DESC`;
 
-    return this.db
-      .prepare<[string, string?], QueryResult>(query)
-      .all(url, selector)
-      .map((row) => ({
-        summary: row.summary,
-        model: row.model,
-        created_at: row.created_at,
-        prompt: {
-          url: row.prompt_url,
-          hash: row.prompt_hash,
-          timestamp: row.prompt_timestamp,
-        },
-      }));
+    const rows = isVersioned(ref)
+      ? this.db
+          .prepare<[string, string, number], QueryResult>(query)
+          .all(url, selector, ref.timestamp)
+      : this.db
+          .prepare<[string, string], QueryResult>(query)
+          .all(url, selector);
+
+    return rows.map((row) => ({
+      summary: row.summary,
+      model: row.model,
+      created_at: row.created_at,
+      prompt: {
+        url: row.prompt_url,
+        hash: row.prompt_hash,
+        timestamp: row.prompt_timestamp,
+      },
+    }));
   }
 
   add(ref: ContextRef, summary: Summary) {
@@ -296,83 +359,56 @@ export class SummaryHandler {
     const selector = selectorOfRef(ref);
 
     this.db.transaction(() => {
-      // Get or create document
-      let doc = this.db
+      const result = this.db
         .prepare<
-          [string],
-          { id: number }
-        >(`SELECT id FROM Document WHERE url = ?`)
-        .get(url);
-
-      if (!doc) {
-        this.db
-          .prepare<[string], void>(`INSERT INTO Document (url) VALUES (?)`)
-          .run(url);
-        doc = this.db
-          .prepare<
-            [string],
-            { id: number }
-          >(`SELECT id FROM Document WHERE url = ?`)
-          .get(url);
-      }
-
-      // Get or create excerpt
-      let excerpt = this.db
-        .prepare<
-          [number, string],
-          { id: number }
-        >(`SELECT id FROM Excerpt WHERE document_id = ? AND selector = ?`)
-        .get(doc!.id, selector);
-
-      if (!excerpt) {
-        this.db
-          .prepare<
-            [number, string],
-            void
-          >(`INSERT INTO Excerpt (document_id, selector) VALUES (?, ?)`)
-          .run(doc!.id, selector);
-        excerpt = this.db
-          .prepare<
-            [number, string],
-            { id: number }
-          >(`SELECT id FROM Excerpt WHERE document_id = ? AND selector = ?`)
-          .get(doc!.id, selector);
-      }
-
-      // Get prompt document version
-      const promptDoc = this.db
-        .prepare<
-          [string],
-          { id: number }
-        >(`SELECT id FROM Document WHERE url = ?`)
-        .get(summary.prompt.url);
-
-      if (!promptDoc) {
-        throw new Error(`Prompt document not found: ${summary.prompt.url}`);
-      }
-
-      const promptVer = this.db
-        .prepare<[number, number], { id: number }>(
-          `SELECT id FROM DocumentVersion 
-           WHERE document_id = ? AND timestamp = ?`,
+          [string, number, string, string],
+          { excerpt_id: number; prompt_id: number }
+        >(
+          `SELECT e.id as excerpt_id, pv.id as prompt_id
+           FROM Document d
+           JOIN Excerpt e ON e.document_id = d.id
+           JOIN Document pd ON pd.url = ?
+           JOIN DocumentVersion pv ON pv.document_id = pd.id AND pv.timestamp = ?
+           WHERE d.url = ? AND e.selector = ?`,
         )
-        .get(promptDoc.id, summary.prompt.timestamp);
+        .get(summary.prompt.url, summary.prompt.timestamp, url, selector);
 
-      if (!promptVer) {
+      if (!result) {
         throw new Error(
-          `Prompt version not found: ${summary.prompt.url}@${summary.prompt.timestamp}`,
+          `Document, excerpt, or prompt version not found for summary`,
         );
       }
 
-      // Insert summary
       this.db
         .prepare<[number, string, string, number], void>(
           `INSERT INTO Summary (excerpt_id, summary, model, prompt)
            VALUES (?, ?, ?, ?)`,
         )
-        .run(excerpt!.id, summary.summary, summary.model, promptVer.id);
+        .run(
+          result.excerpt_id,
+          summary.summary,
+          summary.model,
+          result.prompt_id,
+        );
     })();
   }
 
-  delete(url: string, selector: string = "") {}
+  delete(url: string, selector: string = "") {
+    this.db.transaction(() => {
+      const result = this.db
+        .prepare<[string, string], { excerpt_id: number }>(
+          `SELECT e.id as excerpt_id
+           FROM Document d
+           JOIN Excerpt e ON e.document_id = d.id
+           WHERE d.url = ? AND e.selector = ?`,
+        )
+        .get(url, selector);
+
+      if (result) {
+        this.db
+          .prepare<[number], void>(`DELETE FROM Summary WHERE excerpt_id = ?`)
+          .run(result.excerpt_id);
+      }
+    })();
+  }
 }
