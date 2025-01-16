@@ -30,7 +30,7 @@ export interface ExcerptRef {
 export interface Versioned {
   // Hash of the document
   hash: string;
-  // When the hash was created; for narrowing down search.
+  // When the hash was created; useful for document history since content can repeat.
   timestamp: number;
 }
 
@@ -44,6 +44,16 @@ export function isExcerptRef(ref: ContextRef): ref is ExcerptRef {
 
 export function isVersioned(ref: ContextRef): ref is DocumentRef & Versioned {
   return (ref as Versioned).hash !== undefined;
+}
+
+export function urlOfRef(ref: ContextRef): string {
+  if (isDocumentRef(ref)) return ref.url;
+  else return ref.doc.url;
+}
+
+export function selectorOfRef(ref: ContextRef): string {
+  if (isDocumentRef(ref)) return "";
+  else return ref.selector;
 }
 
 export function contextRefString(ref: ContextRef): string {

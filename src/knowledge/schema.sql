@@ -12,6 +12,7 @@
 CREATE TABLE IF NOT EXISTS Document (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL,
+    access TEXT, -- Access instructions, if needed
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 );
 
@@ -34,7 +35,8 @@ CREATE TABLE IF NOT EXISTS Excerpt (
     document_id INTEGER NOT NULL,
     selector TEXT NOT NULL, -- Empty selector refers to entire document
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-    FOREIGN KEY (document_id) REFERENCES DocumentVersion(id)
+    FOREIGN KEY (document_id) REFERENCES DocumentVersion(id),
+    UNIQUE(document_id, selector)
 );
 CREATE INDEX IF NOT EXISTS idx_excerpt_document_id ON Excerpt(document_id);
 CREATE INDEX IF NOT EXISTS idx_excerpt_document_id_selector ON Excerpt(document_id, selector);
