@@ -25,14 +25,17 @@ import { fileURLToPath } from "node:url";
 import { jsonify, parseJsonResponse } from "../summarize/common.js";
 import { Watcher, WatchConfig, FileEvent, FileNode } from "./watcher.js";
 import { DatabaseHandler } from "./database.js";
-import type {
-  DocumentMetadata,
+import {
+  ContextRef,
+  contextRefString,
   DocumentRef,
-  Summary,
-  Embedding,
-} from "./types.js";
-import { documentRefString } from "./types.js";
-import type { LLMClient } from "../llm/index.js";
+  Versioned,
+  ExcerptRef,
+  getFileVersion,
+} from "./ref.js";
+import { DocumentMetadata, Summary, Embedding } from "./metadata.js";
+import type { LLMClient, Message } from "../llm/index.js";
+import { Chat, loadChat, saveChat } from "../chat/chat.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -104,6 +107,49 @@ export class KnowledgeBase {
     await writeFile(path, jsonify(this.config), "utf8");
   }
 
+  private chatsCache = new Map<string, Chat>();
+
+  get chat() {
+    const self = this;
+    return {
+      ref(
+        chat: Chat,
+        versioned: boolean,
+      ): DocumentRef | (DocumentRef & Versioned) {
+        const path = this.path(chat.id);
+        const url = `file://${path}`;
+        if (versioned) return { url, ...getFileVersion(path) };
+        else return { url };
+      },
+      messageRef(
+        chat: Chat,
+        messageId: string,
+        versioned: boolean,
+      ): ExcerptRef {
+        const doc = self.chat.ref(chat, versioned);
+        return { doc, selector: messageId };
+      },
+      path(id: string): string {
+        return `${join(self.path.chats, id)}.yaml`;
+      },
+      async create(): Promise<Chat> {
+        const chat = Chat.create(self.llm);
+        await saveChat(chat, self.path.chats);
+        self.chatsCache.set(chat.id, chat);
+        return chat;
+      },
+      async get(id: string): Promise<Chat> {
+        {
+          const chat = self.chatsCache.get(id);
+          if (chat) return chat;
+        }
+        const chat = await loadChat(this.path(id), self.llm);
+        self.chatsCache.set(chat.id, chat);
+        return chat;
+      },
+    };
+  }
+
   get watcher() {
     return {
       add: async (config: WatchConfig): Promise<void> => {
@@ -143,36 +189,36 @@ export class KnowledgeBase {
 
   get metadata() {
     return {
-      ensure: (ref: DocumentRef): DocumentMetadata => {
+      ensure: (ref: ContextRef): DocumentMetadata => {
         this.db.setDocument(ref); // only inserts if needed
         return this.db.getDocument(ref)!;
       },
 
-      get: (ref: DocumentRef): DocumentMetadata | null => {
+      get: (ref: ContextRef): DocumentMetadata | null => {
         return this.db.getDocument(ref);
       },
 
-      set: (ref: DocumentRef): void => {
+      set: (ref: ContextRef): void => {
         this.db.setDocument(ref);
       },
 
-      addSummary: (ref: DocumentRef, summary: Summary): DocumentMetadata => {
+      addSummary: (ref: ContextRef, summary: Summary): DocumentMetadata => {
         if (!this.db.getDocument(ref))
-          throw new Error(`Document not found: ${documentRefString(ref)}`);
+          throw new Error(`Document not found: ${contextRefString(ref)}`);
         this.db.addSummary(ref, summary);
         const m = this.db.getDocument(ref);
         if (!m)
-          throw new Error(`Document not found(2): ${documentRefString(ref)}`);
+          throw new Error(`Document not found(2): ${contextRefString(ref)}`);
         return m;
       },
 
-      addEmbedding: (ref: DocumentRef, embedding: Embedding) => {
+      addEmbedding: (ref: ContextRef, embedding: Embedding) => {
         if (!this.db.getDocument(ref))
-          throw new Error(`Document not found: ${documentRefString(ref)}`);
+          throw new Error(`Document not found: ${contextRefString(ref)}`);
         this.db.addEmbedding(ref, embedding);
         const m = this.db.getDocument(ref);
         if (!m)
-          throw new Error(`Document not found(2): ${documentRefString(ref)}`);
+          throw new Error(`Document not found(2): ${contextRefString(ref)}`);
         return m;
       },
     };

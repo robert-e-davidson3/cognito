@@ -1,7 +1,7 @@
 import dedent from "dedent";
-import type { LLMClient } from "../llm/index.js";
+import type { LLMClient, Message } from "../llm/index.js";
 import { BaseSummaryContent, parseJsonResponse } from "./common.js";
-import { Chat, ChatMessage } from "../chat/chat.js";
+import { Chat } from "../chat/chat.js";
 import { KnowledgeBase } from "../knowledge/knowledgebase.js";
 
 // TODO summarize a message chain in a chat
@@ -13,29 +13,20 @@ import { KnowledgeBase } from "../knowledge/knowledgebase.js";
 //      so... it's a summary of a range of messages AND the summary of a previous range
 //      the range of messages is actually specified in the URL... maybe I need to rethink this
 
-export async function summarizeMessages(
-  llm: LLMClient,
-  messages: ChatMessage[],
-  summaries?: Map<string, string>, // message id -> summary
-) {}
-
 // TODO function to summarize a single chat message
 // TODO function to summarize a range of chat messages
 // TODO combine below functions for rolling summary,
 //      where the summary and query are done in one call
 
-export async function summarizeChatMessage(
-  llm: LLMClient,
-  message: ChatMessage,
-) {
+export async function summarizeMessage(llm: LLMClient, message: Message) {
   const prompt = dedent`
   TASK:
   You are summarizing a single chat message in a larger chat.
   
   METADATA:
-  sender: ${message.sender}
-  timestamp (unix epoch milliseconds): ${message.timestampUnixMs}
-  first message in chat?: ${message.parentId ? "yes" : "no"}
+  role: ${message.role}
+  timestamp (unix epoch milliseconds): ${message.timestamp}
+  first message in chat?: ${message.parentId ? "no" : "yesyes"}
   
   CONTENT:
   ${message.content}
@@ -70,32 +61,17 @@ export async function summarizeChatMessage(
   ];
 }
 
-export async function summarizeChatMessageRange(
-  llm: LLMClient,
-  messages: ChatMessage[],
-  // If no existing summaries then summarize the entire range.
-  existingSummaries?: Map<string, string>, // key: message id, value: summary
-) {
-  const prompt = dedent`
-    TASK:
-    You are summarizing a range of chat messages in a Chat.
-`;
-}
-
 export namespace Rolling {
   // Ask LLM to summarize a single chat message, excluding the rest of chat.
-  export async function summarizeChatMessage(
-    llm: LLMClient,
-    message: ChatMessage,
-  ) {
+  export async function summarizeMessage(llm: LLMClient, message: Message) {
     const prompt = dedent`
     TASK:
     You are summarizing a single chat message in a larger chat.
     
     METADATA:
-    sender: ${message.sender}
-    timestamp (unix epoch milliseconds): ${message.timestampUnixMs}
-    first message in chat?: ${message.parentId ? "yes" : "no"}
+    role: ${message.role}
+    timestamp (unix epoch milliseconds): ${message.timestamp}
+    first message in chat?: ${message.parentId ? "no" : "yes"}
     
     CONTENT:
     ${message.content}
@@ -119,7 +95,7 @@ export namespace Rolling {
     - Do not include any explanation or markdown`;
 
     const response = await llm.cheapQuery(prompt);
-    const summary = parseJsonResponse<ChatMessageSummaryContent>(
+    const summary = parseJsonResponse<MessageSummaryContent>(
       response.content,
       "chat message summary",
     );
@@ -130,38 +106,40 @@ export namespace Rolling {
     ];
   }
 
-  export interface ChatMessageSummaryContent extends BaseSummaryContent {
+  export interface MessageSummaryContent extends BaseSummaryContent {
     type: "chat message";
   }
 
   // Ask LLM to summarize a range of chat messages in a Chat.
   // Optionally use existing range summaries instead of the entire chat.
-  export async function summarizeChatMessageRange(
+  export async function summarizeMessageRange(
     llm: LLMClient,
     kb: KnowledgeBase,
     chat: Chat,
-    config: SummarizeChatMessageRangeConfig,
+    config: SummarizeMessageRangeConfig,
   ) {
     // Already exists so just return it.
-    const extant = kb.metadata.get(chat.message.ref(config.start, config.end));
+    const extant = kb.metadata.get(kb.chat.messageRef(chat, config.end, true)); // TODO range
     if (extant) return { type: "chat message range", summary: extant.summary };
 
-    const newMessage = chat.message.get(config.end);
+    const newMessage = chat.getMessage(config.end);
     if (!newMessage)
       throw new Error(`Message ${config.end} not found in chat.`);
 
     let previousSummary: string | null = null;
-    let messages: ChatMessage[] = [];
+    let messages: Message[] = [];
     // Walk back through the chat history.
     // If using existing summaries then stop when you find one.
     let id = newMessage.parentId;
     if (id) {
       while (true) {
-        const msg = chat.message.get(id);
+        const msg = chat.getMessage(id);
         if (!msg) throw new Error(`Message ${id} not found in chat.`);
         messages.push(msg);
         if (config.useExistingSummaries) {
-          const meta = kb.metadata.get(chat.message.ref(config.start, id));
+          const meta = kb.metadata.get(
+            kb.chat.messageRef(chat, config.end, true), // TODO range
+          );
           if (meta?.summary) {
             previousSummary = meta.summary.summary;
             break;
@@ -180,7 +158,7 @@ export namespace Rolling {
       messages.length === 0
         ? "No messages yet."
         : messages
-            .map((msg) => `<msg sender=${msg.sender}>\n${msg.content}\n</msg>`)
+            .map((msg) => `<msg role=${msg.role}>\n${msg.content}\n</msg>`)
             .join("\n")
     }
 
@@ -216,15 +194,12 @@ export namespace Rolling {
     - Do not include any explanation or markdown`;
 
     const response = await llm.cheapQuery(prompt);
-    const summary = parseJsonResponse<ChatMessageRangeSummaryContent>(
+    const summary = parseJsonResponse<MessageRangeSummaryContent>(
       response.content,
       "chat message range",
     );
 
-    const ref = chat.message.ref(config.start, config.end);
     // TODO update kb with the new summary.
-
-    kb.metadata.set(chat.message.ref(config.start, config.end));
 
     return [
       summary,
@@ -248,7 +223,7 @@ export namespace Rolling {
     //    smaller ranges or throw an error, depending on what the user wants.
   }
 
-  export interface SummarizeChatMessageRangeConfig {
+  export interface SummarizeMessageRangeConfig {
     // When start is null then summarize from the beginning of the chat.
     start: string | null;
     end: string;
@@ -261,17 +236,17 @@ export namespace Rolling {
     chunk: boolean; // TODO
   }
 
-  export interface ChatMessageRangeSummaryContent extends BaseSummaryContent {
+  export interface MessageRangeSummaryContent extends BaseSummaryContent {
     type: "chat message range";
   }
 }
 /*
-export async function handleChatMessage(
+export async function handleMessage(
   llm: LLMClient,
   chat: Chat,
   content: string,
   sender: string,
-): Promise<[ChatMessage, number, number]> {
+): Promise<[Message, number, number]> {
   const prompt = buildPrompt(chat, content);
   const llmResult = await llm.qualityQuery(prompt);
   const result = parseJsonResponse<ChatResponseContent>(
@@ -282,7 +257,7 @@ export async function handleChatMessage(
   // Update chat state
   chat.summary.update(result.summary);
 
-  const userMessage = ChatMessage.create(
+  const userMessage = Message.create(
     `msg_${Date.now()}_user`,
     sender,
     content,
@@ -290,7 +265,7 @@ export async function handleChatMessage(
   );
   chat.message.add(userMessage);
 
-  const assistantMessage = ChatMessage.create(
+  const assistantMessage = Message.create(
     `msg_${Date.now()}_assistant`,
     "assistant",
     result.response,

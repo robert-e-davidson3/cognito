@@ -13,7 +13,7 @@ export class Message {
     readonly content: string, // The actual message content
     readonly role: string, // Typically "user" or "assistant"
     readonly timestamp: number, // Creation timestamp (unix epoch ms) - enables branching
-    readonly parent_id?: string, // Optional parent message ID, for threading
+    readonly parentId?: string, // Optional parent message ID, for threading
   ) {
     this.id = this.generateId();
   }
@@ -23,7 +23,7 @@ export class Message {
   }
 
   private generateId(): string {
-    const input = `${this.parent_id || "null"} ${this.timestamp} ${this.role} ${this.content}`;
+    const input = `${this.parentId || "null"} ${this.timestamp} ${this.role} ${this.content}`;
     return createHash("sha256").update(input).digest("hex");
   }
 }
@@ -39,11 +39,11 @@ export class Messages {
   add(message: Message): void {
     this._messages.set(message.id, message);
 
-    if (message.parent_id) {
-      if (!this.children.has(message.parent_id)) {
-        this.children.set(message.parent_id, new Set());
+    if (message.parentId) {
+      if (!this.children.has(message.parentId)) {
+        this.children.set(message.parentId, new Set());
       }
-      this.children.get(message.parent_id)!.add(message.id);
+      this.children.get(message.parentId)!.add(message.id);
     }
   }
 
@@ -52,8 +52,8 @@ export class Messages {
     if (!message) return;
 
     // Remove from children map if it's a child
-    if (message.parent_id) {
-      this.children.get(message.parent_id)?.delete(id);
+    if (message.parentId) {
+      this.children.get(message.parentId)?.delete(id);
     }
 
     // Recursively remove all children
@@ -73,14 +73,12 @@ export class Messages {
 
   getParent(id: string): Message | undefined {
     const message = this._messages.get(id);
-    return message?.parent_id
-      ? this._messages.get(message.parent_id)
-      : undefined;
+    return message?.parentId ? this._messages.get(message.parentId) : undefined;
   }
 
   getChildren(id?: string): Message[] {
     if (!id) {
-      return Array.from(this._messages.values()).filter((m) => !m.parent_id);
+      return Array.from(this._messages.values()).filter((m) => !m.parentId);
     }
     const childIds = this.children.get(id) || new Set();
     return Array.from(childIds).map((id) => this._messages.get(id)!);
@@ -88,9 +86,9 @@ export class Messages {
 
   getSiblings(id: string): Message[] {
     const message = this._messages.get(id);
-    if (!message?.parent_id) return [];
+    if (!message?.parentId) return [];
 
-    return this.getChildren(message.parent_id).filter((m) => m.id !== id);
+    return this.getChildren(message.parentId).filter((m) => m.id !== id);
   }
 
   getThread(id: string): Message[] {
@@ -99,8 +97,8 @@ export class Messages {
 
     while (current) {
       thread.unshift(current);
-      current = current.parent_id
-        ? this._messages.get(current.parent_id)
+      current = current.parentId
+        ? this._messages.get(current.parentId)
         : undefined;
     }
 

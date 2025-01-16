@@ -1,11 +1,6 @@
 import Database from "better-sqlite3";
-import {
-  DocumentMetadata,
-  DocumentRef,
-  documentRefString,
-  Summary,
-  Embedding,
-} from "./types.js";
+import { DocumentMetadata } from "./metadata.js";
+import { ContextRef, DocumentRef, contextRefString } from "./ref.js";
 import { readFile } from "node:fs/promises";
 
 export class DatabaseHandler {
@@ -20,7 +15,7 @@ export class DatabaseHandler {
     this.db.exec(schema);
   }
 
-  getDocument(ref: DocumentRef): DocumentMetadata | null {
+  getDocument(ref: ContextRef): DocumentMetadata | null {
     const doc = this.db
       .prepare<
         [string, string],
