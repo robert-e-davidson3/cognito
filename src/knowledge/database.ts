@@ -159,7 +159,14 @@ export class VersionHandler {
   }
 
   add(ref: DocumentRef & Versioned) {
-    // TODO claude
+    this.db
+      .prepare<[string, number, string], void>(
+        `INSERT INTO DocumentVersion (document_id, hash, timestamp)
+         SELECT id, ?, ?
+         FROM Document
+         WHERE url = ?`,
+      )
+      .run(ref.hash, ref.timestamp, ref.url);
   }
 
   getAllByHash(url: string, hash: string): (DocumentRef & Versioned)[] {
@@ -197,7 +204,35 @@ export class ExcerptHandler {
   constructor(private db: Database.Database) {}
 
   add(ref: ExcerptRef) {
-    // TODO claude
+    this.db.transaction(() => {
+      const url = ref.doc.url;
+      const timestamp = isVersioned(ref.doc)
+        ? ref.doc.timestamp
+        : this.db
+            .prepare<[string], { timestamp: number }>(
+              `SELECT timestamp 
+           FROM Document d
+           JOIN DocumentVersion v ON v.document_id = d.id
+           WHERE d.url = ?
+           ORDER BY v.timestamp DESC
+           LIMIT 1`,
+            )
+            .get(url)?.timestamp;
+
+      if (!timestamp) {
+        throw new Error(`No version found for document: ${url}`);
+      }
+
+      this.db
+        .prepare<[string, string, number], void>(
+          `INSERT INTO Excerpt (version_id, selector)
+           SELECT v.id, ?
+           FROM Document d
+           JOIN DocumentVersion v ON v.document_id = d.id
+           WHERE d.url = ? AND v.timestamp = ?`,
+        )
+        .run(ref.selector, url, timestamp);
+    })();
   }
 
   get(ref: ExcerptRef): ExcerptRef | null {

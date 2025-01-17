@@ -100,7 +100,7 @@ export class KnowledgeBase {
   private async handleFileChange(file: FileEvent) {
     const url = `file://${file.path}`;
     const hash = file.hash || (await hashFile(file.path));
-    this.db.version.add({ url, hash, timestamp: file.timestamp });
+    this.db.setDocument({ url, hash, timestamp: file.timestamp });
   }
 
   async serialize(path: string): Promise<void> {
