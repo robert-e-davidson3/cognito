@@ -36,10 +36,10 @@ CREATE TABLE IF NOT EXISTS Excerpt (
     selector TEXT NOT NULL, -- Empty selector refers to entire document
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
     FOREIGN KEY (version_id) REFERENCES DocumentVersion(id) ON DELETE CASCADE,
-    UNIQUE(document_id, selector)
+    UNIQUE(version_id, selector)
 );
-CREATE INDEX IF NOT EXISTS idx_excerpt_document_id ON Excerpt(document_id);
-CREATE INDEX IF NOT EXISTS idx_excerpt_document_id_selector ON Excerpt(document_id, selector);
+CREATE INDEX IF NOT EXISTS idx_excerpt_version_id ON Excerpt(version_id);
+CREATE INDEX IF NOT EXISTS idx_excerpt_version_id_selector ON Excerpt(version_id, selector);
 
 -- Embeddings store vector representations of excerpts
 CREATE TABLE IF NOT EXISTS Embedding (
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS Embedding (
     prompt INTEGER NOT NULL, -- References prompt used for embedding
     created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
     FOREIGN KEY (excerpt_id) REFERENCES Excerpt(id) ON DELETE CASCADE,
-    FOREIGN KEY (prompt) REFERENCES Excerpt(id), -- Do not delete on cascade
+    FOREIGN KEY (prompt) REFERENCES Excerpt(id) -- Do not delete on cascade
 );
 CREATE INDEX IF NOT EXISTS idx_embedding_excerpt_id ON Embedding(excerpt_id);
 

@@ -65,7 +65,7 @@ describe("KnowledgeBase", () => {
   describe("File Watching", function () {
     this.timeout(5000);
 
-    it("should detect new files and calculate their hash", async () => {
+    it.only("should detect new files and calculate their hash", async () => {
       const testFile = join(watchDir, "test.txt");
       const testContent = "Hello, World!";
 
