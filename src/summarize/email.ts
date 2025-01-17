@@ -1,6 +1,7 @@
 import dedent from "dedent";
 import type { LLMClient } from "../llm/index.js";
 import { BaseSummaryContent, parseJsonResponse } from "./common.js";
+import { retry } from "../retry.js";
 
 export async function summarizeEmail(
   llm: LLMClient,
@@ -48,11 +49,15 @@ export async function summarizeEmail(
     Email to analyze:
     ${content}`;
 
-  const response = await llm.cheapQuery(prompt);
-  const summary = parseJsonResponse<EmailSummaryContent>(
-    response.content,
-    "email summary",
-  );
+  const { response, summary } = await retry(3, async () => {
+    const response = await llm.cheapQuery(prompt);
+    const summary = parseJsonResponse<EmailSummaryContent>(
+      response.content,
+      "email summary",
+    );
+    return { response, summary };
+  });
+
   return [
     summary,
     response.tokenUsage.inputTokens,
