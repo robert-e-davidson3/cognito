@@ -7,6 +7,7 @@ import {
   ExcerptRef,
   urlOfRef,
   selectorOfRef,
+  isExcerptRef,
   isVersioned,
 } from "./ref.js";
 import { readFile } from "node:fs/promises";
@@ -123,7 +124,7 @@ export class VersionHandler {
     })();
   }
 
-  getAllByHash(url: string, hash: string): (DocumentRef & Versioned)[] | null {
+  getAllByHash(url: string, hash: string): (DocumentRef & Versioned)[] {
     return this.db.transaction(() => {
       const results = this.db
         .prepare<[string, string], { timestamp: number }>(
@@ -134,14 +135,13 @@ export class VersionHandler {
         )
         .all(url, hash);
 
-      if (results.length === 0) return null;
       return results.map(({ timestamp }) => ({ url, hash, timestamp }));
     })();
   }
 
-  all(url: string): (DocumentRef & Versioned)[] | null {
+  all(url: string): (DocumentRef & Versioned)[] {
     return this.db.transaction(() => {
-      const results = this.db
+      return this.db
         .prepare<[string], { hash: string; timestamp: number }>(
           `SELECT v.hash, v.timestamp
            FROM Document d
@@ -149,10 +149,8 @@ export class VersionHandler {
            WHERE d.url = ?
            ORDER BY v.timestamp DESC`,
         )
-        .all(url);
-
-      if (results.length === 0) return null;
-      return results.map(({ hash, timestamp }) => ({ url, hash, timestamp }));
+        .all(url)
+        .map(({ hash, timestamp }) => ({ url, hash, timestamp }));
     })();
   }
 }
@@ -287,23 +285,69 @@ export class EmbeddingHandler {
     })();
   }
 
-  delete(url: string, selector: string = "") {
-    this.db.transaction(() => {
-      const result = this.db
-        .prepare<[string, string], { excerpt_id: number }>(
-          `SELECT e.id as excerpt_id
-           FROM Document d
-           JOIN DocumentVersion dv ON dv.document_id = d.id
-           JOIN Excerpt e ON e.version_id = dv.id
-           WHERE d.url = ? AND e.selector = ?`,
-        )
-        .get(url, selector);
+  delete(ref: ContextRef, embedding: Embedding) {
+    const url = urlOfRef(ref);
+    const selector = selectorOfRef(ref);
 
-      if (result) {
-        this.db
-          .prepare<[number], void>(`DELETE FROM Embedding WHERE excerpt_id = ?`)
-          .run(result.excerpt_id);
+    this.db.transaction(() => {
+      let query = `
+        DELETE e
+        FROM Embedding e
+        JOIN Excerpt ex ON e.excerpt_id = ex.id
+        JOIN DocumentVersion dv ON ex.version_id = dv.id
+        JOIN Document d ON dv.document_id = d.id
+        JOIN DocumentVersion pv ON e.prompt = pv.id
+        WHERE d.url = ? 
+        AND ex.selector = ?
+        AND e.model = ?
+        AND pv.timestamp = ?`;
+
+      const params: (string | number)[] = [
+        url,
+        selector,
+        embedding.model,
+        embedding.prompt.timestamp,
+      ];
+
+      if (isVersioned(ref)) {
+        query += ` AND dv.timestamp = ?`;
+        params.push(ref.timestamp);
       }
+
+      this.db.prepare(query).run(...params);
+    })();
+  }
+
+  deleteAll(ref: ContextRef) {
+    const url = urlOfRef(ref);
+
+    this.db.transaction(() => {
+      let query = `
+        DELETE e
+        FROM Embedding e
+        JOIN Excerpt ex ON e.excerpt_id = ex.id
+        JOIN DocumentVersion dv ON ex.version_id = dv.id
+        JOIN Document d ON dv.document_id = d.id
+        WHERE d.url = ?`;
+
+      const params: (string | number)[] = [url];
+
+      if (isExcerptRef(ref)) {
+        // ExcerptRef: Delete embeddings for specific excerpt across versions (or specific version)
+        query += ` AND ex.selector = ?`;
+        params.push(ref.selector);
+        if (isVersioned(ref.doc)) {
+          query += ` AND dv.timestamp = ?`;
+          params.push(ref.doc.timestamp);
+        }
+      } else if (isVersioned(ref)) {
+        // Versioned DocumentRef: Delete embeddings for all excerpts of specific version
+        query += ` AND dv.timestamp = ?`;
+        params.push(ref.timestamp);
+      }
+      // else: Unversioned DocumentRef - delete all embeddings for all versions (no additional WHERE clauses)
+
+      this.db.prepare(query).run(...params);
     })();
   }
 }
@@ -406,23 +450,68 @@ export class SummaryHandler {
     })();
   }
 
-  delete(url: string, selector: string = "") {
-    this.db.transaction(() => {
-      const result = this.db
-        .prepare<[string, string], { excerpt_id: number }>(
-          `SELECT e.id as excerpt_id
-           FROM Document d
-           JOIN DocumentVersion dv ON dv.document_id = d.id
-           JOIN Excerpt e ON e.version_id = dv.id
-           WHERE d.url = ? AND e.selector = ?`,
-        )
-        .get(url, selector);
+  delete(ref: ContextRef, summary: Summary) {
+    const url = urlOfRef(ref);
+    const selector = selectorOfRef(ref);
 
-      if (result) {
-        this.db
-          .prepare<[number], void>(`DELETE FROM Summary WHERE excerpt_id = ?`)
-          .run(result.excerpt_id);
+    this.db.transaction(() => {
+      let query = `
+        DELETE s
+        FROM Summary s
+        JOIN Excerpt ex ON s.excerpt_id = ex.id
+        JOIN DocumentVersion dv ON ex.version_id = dv.id
+        JOIN Document d ON dv.document_id = d.id
+        JOIN DocumentVersion pv ON s.prompt = pv.id
+        WHERE d.url = ? 
+        AND ex.selector = ?
+        AND s.model = ?
+        AND pv.timestamp = ?`;
+
+      const params: (string | number)[] = [
+        url,
+        selector,
+        summary.model,
+        summary.prompt.timestamp,
+      ];
+
+      if (isVersioned(ref)) {
+        query += ` AND dv.timestamp = ?`;
+        params.push(ref.timestamp);
       }
+
+      this.db.prepare(query).run(...params);
+    })();
+  }
+
+  // Behavior depends on the type of ref:
+  // - Unversioned DocumentRef: Delete all summaries for all versions
+  // - Versioned DocumentRef: Delete all summaries for version
+  // - ExcerptREf with versioned doc: Delete all summaries for specific excerpt for that version
+  // - ExcerptRef with unversioned doc: Delete all summaries for specific excerpt across all versions
+  deleteAll(ref: ContextRef) {
+    const url = urlOfRef(ref);
+
+    this.db.transaction(() => {
+      let query = `
+        DELETE s
+        FROM Summary s
+        JOIN Excerpt ex ON s.excerpt_id = ex.id
+        JOIN DocumentVersion dv ON ex.version_id = dv.id
+        JOIN Document d ON dv.document_id = d.id
+        WHERE d.url = ?`;
+
+      const params: (string | number)[] = [url];
+
+      if (isExcerptRef(ref)) {
+        query += ` AND ex.selector = ?`;
+        params.push(ref.selector);
+      }
+      if (isVersioned(ref)) {
+        query += ` AND dv.timestamp = ?`;
+        params.push(ref.timestamp);
+      }
+
+      this.db.prepare(query).run(...params);
     })();
   }
 }
