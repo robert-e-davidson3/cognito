@@ -36,7 +36,11 @@ export class Watcher extends EventEmitter {
         console.log("watcher all:", event, path);
         if (event === "unlink") {
           // deleted
-          this.emit("file", { path, hash: null });
+          this.emit("file", {
+            path,
+            hash: null,
+            timestamp: stats?.mtimeMs || Date.now(),
+          });
         } else if (!stats?.isFile()) {
           // only care about files
           // (deleted files do not stat as files, so this is after the unlink check)
@@ -46,7 +50,7 @@ export class Watcher extends EventEmitter {
           readFile(path)
             .then((content: Buffer) => {
               const hash = createHash("sha256").update(content).digest("hex");
-              const event: FileEvent = { path, hash };
+              const event: FileEvent = { path, hash, timestamp: stats.mtimeMs };
               this.emit("file", event);
             })
             .catch((err: Error) => {
@@ -169,6 +173,7 @@ export interface WatchConfig {
 export interface FileEvent {
   path: string;
   hash: string | null; // null when deleted
+  timestamp: number;
 }
 
 export type FileNode = {

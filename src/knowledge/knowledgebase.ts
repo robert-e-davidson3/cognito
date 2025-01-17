@@ -34,7 +34,7 @@ import {
   getFileVersion,
 } from "./ref.js";
 import { DocumentMetadata, Summary, Embedding } from "./metadata.js";
-import type { LLMClient, Message } from "../llm/index.js";
+import type { LLMClient } from "../llm/index.js";
 import { Chat, loadChat, saveChat } from "../chat/chat.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -100,7 +100,7 @@ export class KnowledgeBase {
   private async handleFileChange(file: FileEvent) {
     const url = `file://${file.path}`;
     const hash = file.hash || (await hashFile(file.path));
-    this.db.setDocument({ url, hash: hash });
+    this.db.version.add({ url, hash, timestamp: file.timestamp });
   }
 
   async serialize(path: string): Promise<void> {
@@ -190,8 +190,10 @@ export class KnowledgeBase {
   get metadata() {
     return {
       ensure: (ref: ContextRef): DocumentMetadata => {
-        this.db.setDocument(ref); // only inserts if needed
-        return this.db.getDocument(ref)!;
+        const maybe = this.db.getDocument(ref);
+        if (maybe) return maybe;
+        this.db.setDocument(ref);
+        return this.db.getDocument(ref) as DocumentMetadata;
       },
 
       get: (ref: ContextRef): DocumentMetadata | null => {
@@ -205,7 +207,7 @@ export class KnowledgeBase {
       addSummary: (ref: ContextRef, summary: Summary): DocumentMetadata => {
         if (!this.db.getDocument(ref))
           throw new Error(`Document not found: ${contextRefString(ref)}`);
-        this.db.addSummary(ref, summary);
+        this.db.summary.add(ref, summary);
         const m = this.db.getDocument(ref);
         if (!m)
           throw new Error(`Document not found(2): ${contextRefString(ref)}`);
@@ -215,7 +217,7 @@ export class KnowledgeBase {
       addEmbedding: (ref: ContextRef, embedding: Embedding) => {
         if (!this.db.getDocument(ref))
           throw new Error(`Document not found: ${contextRefString(ref)}`);
-        this.db.addEmbedding(ref, embedding);
+        this.db.embedding.add(ref, embedding);
         const m = this.db.getDocument(ref);
         if (!m)
           throw new Error(`Document not found(2): ${contextRefString(ref)}`);
